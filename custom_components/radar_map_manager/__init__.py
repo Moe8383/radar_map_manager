@@ -71,6 +71,8 @@ class RMMDatagramProtocol(asyncio.DatagramProtocol):
                 r_conf = coord.data["radars"].get(r_name) or coord.data["radars"].get(r_name.lower())
                 if r_conf and r_conf.get("paused", False):
                     return
+            if coord:
+                coord.mark_radar_data_received(r_name)
             count = payload.get("count", 0)
             targets = payload.get("targets", payload.get("t", []))
             self.hass.data[DOMAIN]["live_data"][r_name] = targets[:count]
@@ -831,14 +833,48 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                     if not coordinator.data["radars"][r_name].get("auth_passed", False):
                         _LOGGER.warning(f"RMM: ⚠️ 拦截到雷达 '{r_name}' 的硬件偏航角同步请求，但该设备未验证专属配对码，已拒绝执行！")
                         return
-                    layout = coordinator.data["radars"][r_name].get("layout", {})
+                    r_conf = coordinator.data["radars"][r_name]
+                    layout = r_conf.get("layout", {})
                     current_rot = float(layout.get("rotation", 0.0))
-                    new_rot = round((current_rot - delta_yaw) % 360.0, 1)
+                    is_mirrored = bool(layout.get("mirror_x", False))
+                    effective_delta = -delta_yaw if is_mirrored else delta_yaw
+                    new_rot = round((current_rot - effective_delta) % 360.0, 1)
+                    ox = float(layout.get('origin_x', 50.0))
+                    oy = float(layout.get('origin_y', 50.0))
+                    sx = float(layout.get('scale_x', 5.0)) or 1.0
+                    sy = float(layout.get('scale_y', 5.0)) or 1.0
+                    old_base_rad = (current_rot - 90.0) * math.pi / 180.0
+                    old_y_vec_x = math.cos(old_base_rad); old_y_vec_y = math.sin(old_base_rad)
+                    old_x_vec_x = math.cos(old_base_rad + (math.pi / 2.0)); old_x_vec_y = math.sin(old_base_rad + (math.pi / 2.0))
+                    new_base_rad = (new_rot - 90.0) * math.pi / 180.0
+                    new_y_vec_x = math.cos(new_base_rad); new_y_vec_y = math.sin(new_base_rad)
+                    new_x_vec_x = math.cos(new_base_rad + (math.pi / 2.0)); new_x_vec_y = math.sin(new_base_rad + (math.pi / 2.0))
+                    def rotate_canvas_pt(px, py):
+                        dx = px - ox
+                        dy = py - oy
+                        xm = (dx * old_x_vec_x + dy * old_x_vec_y) / sx
+                        ym = (dx * old_y_vec_x + dy * old_y_vec_y) / sy
+                        if is_mirrored:
+                            xm = -xm
+                        cur_xm = -xm if is_mirrored else xm
+                        new_px = ox + (cur_xm * sx * new_x_vec_x) + (ym * sy * new_y_vec_x)
+                        new_py = oy + (cur_xm * sx * new_x_vec_y) + (ym * sy * new_y_vec_y)
+                        return [round(new_px, 2), round(new_py, 2)]
+                    for z_key in ["hw_detect_zones", "hw_block_zones", "hw_stay_zones"]:
+                        if z_key in r_conf and isinstance(r_conf[z_key], list):
+                            for zone in r_conf[z_key]:
+                                if isinstance(zone, dict) and "points" in zone and isinstance(zone["points"], list):
+                                    zone["points"] = [rotate_canvas_pt(p[0], p[1]) for p in zone["points"] if isinstance(p, (list, tuple)) and len(p) >= 2]
+                                elif isinstance(zone, list):
+                                    for idx, p in enumerate(zone):
+                                        if isinstance(p, (list, tuple)) and len(p) >= 2:
+                                            zone[idx] = rotate_canvas_pt(p[0], p[1])
                     layout["rotation"] = new_rot
-                    coordinator.data["radars"][r_name]["layout"] = layout
-                    _LOGGER.info(f"RMM: [硬件协同] 收到雷达 {r_name} 物理偏航角偏移 {delta_yaw}°，新朝向: {new_rot}°")
+                    r_conf["layout"] = layout
+                    coordinator.data["radars"][r_name] = r_conf
+                    _LOGGER.info(f"RMM: [硬件协同] 收到雷达 {r_name} 物理偏航角偏移 {delta_yaw}° (镜像={is_mirrored})，新朝向: {new_rot}°，已同步旋转硬件防区")
                     await coordinator.async_save()
-                    await broadcast_hw_zones()
+                    await broadcast_hw_zones(target_radar=r_name)
                     await processor.update(force=True)
         except Exception as e:
             _LOGGER.error(f"RMM: Failed to parse yaw_delta: {e}")
@@ -1059,6 +1095,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                     r_conf = coordinator.data["radars"].get(r_name) or coordinator.data["radars"].get(r_name.lower())
                     if r_conf and r_conf.get("paused", False):
                         return
+                coordinator.mark_radar_data_received(r_name)
                 count = payload.get("count", 0)
                 targets = payload.get("targets", payload.get("t", []))
                 cur_targets = targets[:count]
@@ -1075,12 +1112,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             topic_parts = msg.topic.split('/')
             if len(topic_parts) >= 3:
                 r_name = topic_parts[1]
-                if msg.payload == "offline":
-                    _LOGGER.info(f"RMM: 雷达 '{r_name}' 意外离线 (LWT触发)，正在清空地图残影...")
+                status = str(msg.payload).strip().lower()
+                if status == "offline":
+                    _LOGGER.info(f"RMM: 雷达 '{r_name}' 离线/进入 OTA 保护 (availability=offline)，标记不可用并清空残影...")
+                    coordinator.set_radar_availability(r_name, False)
                     if r_name in hass.data[DOMAIN].get("live_data", {}):
                         hass.data[DOMAIN]["live_data"][r_name] = []
                     if r_name.lower() in hass.data[DOMAIN].get("live_data", {}):
                         hass.data[DOMAIN]["live_data"][r_name.lower()] = []
+                    hass.async_create_task(processor.update(force=True))
+                elif status == "online":
+                    _LOGGER.info(f"RMM: 雷达 '{r_name}' 已重新上线 (availability=online)")
+                    coordinator.set_radar_availability(r_name, True)
+                    hass.async_create_task(processor.update(force=True))
         except Exception:
             pass
     @callback

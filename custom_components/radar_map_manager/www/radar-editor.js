@@ -320,6 +320,7 @@ export class RadarEditor {
         if (chkFollow) {
             chkFollow.onchange = (e) => {
                 state.followZonesEnabled = e.target.checked;
+                if (callbacks.onFollowZonesChange) callbacks.onFollowZonesChange(state.followZonesEnabled, state.followZoneTypes);
                 this.ui.updateFollowZonesUI(state);
             };
         }
@@ -332,6 +333,7 @@ export class RadarEditor {
                     state.followZoneTypes = { hw_detect_zones: true, hw_block_zones: false, hw_stay_zones: false };
                 }
                 state.followZoneTypes[type] = !state.followZoneTypes[type];
+                if (callbacks.onFollowZonesChange) callbacks.onFollowZonesChange(state.followZonesEnabled, state.followZoneTypes);
                 this.ui.updateFollowZonesUI(state);
             };
         });
@@ -425,6 +427,9 @@ export class RadarEditor {
                     }
                 }
                 const elSx = this.root.getElementById('layout-sx'); if(elSx) elSx.value = sx;
+                if (this._transformFollowZonesByParam && this.host?.state?.followZonesEnabled) {
+                    this._transformFollowZonesByParam(this.host.state, 'scale_x', sx);
+                }
                 if(callbacks.onLayoutParamChange) callbacks.onLayoutParamChange('scale_x', sx);
             }
         });
@@ -451,6 +456,9 @@ export class RadarEditor {
                     }
                 }
                 const elSy = this.root.getElementById('layout-sy'); if(elSy) elSy.value = sy;
+                if (this._transformFollowZonesByParam && this.host?.state?.followZonesEnabled) {
+                    this._transformFollowZonesByParam(this.host.state, 'scale_y', sy);
+                }
                 if(callbacks.onLayoutParamChange) callbacks.onLayoutParamChange('scale_y', sy);
             }
         });
@@ -1860,6 +1868,12 @@ export class RadarEditor {
                     if (Math.abs(ry_m) > 0.1) newSy = Math.abs(projY / ry_m);
                     newSx = parseFloat(newSx.toFixed(2));
                     newSy = parseFloat(newSy.toFixed(2));
+                    if (this._transformFollowZonesByLayout && state.followZonesEnabled) {
+                        this._transformFollowZonesByLayout(state, { scale_x: newSx, scale_y: newSy });
+                    } else if (this._transformFollowZonesByParam && state.followZonesEnabled) {
+                        this._transformFollowZonesByParam(state, 'scale_x', newSx);
+                        this._transformFollowZonesByParam(state, 'scale_y', newSy);
+                    }
                     if (callbacks.onLayoutParamChange) {
                         callbacks.onLayoutParamChange('scale_x', newSx);
                         callbacks.onLayoutParamChange('scale_y', newSy);
@@ -1945,11 +1959,15 @@ export class RadarEditor {
         state.hasUnsavedChanges = true;
     }
     _transformFollowZonesByParam(state, paramKey, newVal) {
-        if (!['origin_x', 'origin_y', 'rotation', 'scale_x', 'scale_y'].includes(paramKey)) return;
+        if (!['origin_x', 'origin_y', 'rotation', 'scale_x', 'scale_y', 'mirror_x'].includes(paramKey)) return;
+        this._transformFollowZonesByLayout(state, { [paramKey]: newVal });
+    }
+    _transformFollowZonesByLayout(state, partialLayout) {
+        if (!state.followZonesEnabled || !state.radar || !state.data[state.radar]) return;
         const followCache = this._captureFollowZonesLocalCoords(state);
         if (!followCache) return;
         const oldCfg = this.renderer.getRadarConfig(state, state.radar, state.hass);
-        const newCfg = { ...oldCfg, [paramKey]: newVal };
+        const newCfg = { ...oldCfg, ...partialLayout };
         this._applyFollowZones(state, newCfg, followCache);
     }
 }
@@ -1987,11 +2005,18 @@ function bindStepper(editor, btnId, inputId, step, callbacks, paramKey) {
 }
 function bindLayoutInput(editor, id, key, callbacks, isCheck = false) {
     const el = editor.root.getElementById(id);
-    if (el) el.onchange = (e) => { 
-        const val = isCheck ? e.target.checked : parseFloat(e.target.value);
-        if (editor._transformFollowZonesByParam && editor.host?.state?.followZonesEnabled) {
-            editor._transformFollowZonesByParam(editor.host.state, key, val);
+    if (el) {
+        const handler = (e) => { 
+            const val = isCheck ? e.target.checked : parseFloat(e.target.value);
+            if (!isCheck && isNaN(val)) return;
+            if (editor._transformFollowZonesByParam && editor.host?.state?.followZonesEnabled) {
+                editor._transformFollowZonesByParam(editor.host.state, key, val);
+            }
+            if(callbacks.onLayoutParamChange) callbacks.onLayoutParamChange(key, val); 
+        };
+        el.onchange = handler;
+        if (!isCheck) {
+            el.oninput = handler;
         }
-        if(callbacks.onLayoutParamChange) callbacks.onLayoutParamChange(key, val); 
-    };
+    }
 }

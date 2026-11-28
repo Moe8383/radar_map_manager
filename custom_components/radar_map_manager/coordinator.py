@@ -1,4 +1,5 @@
 import logging
+import time
 import traceback
 from homeassistant.helpers.storage import Store
 from .const import DOMAIN
@@ -12,8 +13,54 @@ class RadarCoordinator:
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.data = self._get_empty_data()
         self._listeners = []
+        self._radar_availability = {}
+        self._radar_reconnecting_until = {}
         self.last_update_success = True 
         self.name = "RadarMapManager Coordinator"
+    def set_radar_availability(self, radar_name: str, is_online: bool) -> None:
+        """Record MQTT availability status for a radar and guard reboot transition."""
+        if not radar_name:
+            return
+        key = str(radar_name).lower()
+        prev = self._radar_availability.get(key)
+        if is_online:
+            self._radar_availability[key] = "online"
+            if prev == "offline":
+                self._radar_reconnecting_until[key] = time.time() + 2.5
+        else:
+            self._radar_availability[key] = "offline"
+            self._radar_reconnecting_until.pop(key, None)
+    def mark_radar_data_received(self, radar_name: str) -> None:
+        """Clear post-reboot reconnect grace window once live radar frames arrive."""
+        if not radar_name:
+            return
+        key = str(radar_name).lower()
+        self._radar_reconnecting_until.pop(key, None)
+        if self._radar_availability.get(key) == "offline":
+            self._radar_availability[key] = "online"
+    def is_radar_available(self, radar_name: str) -> bool:
+        """Return whether a radar is online and past any reboot reconnect grace period."""
+        key = str(radar_name).lower()
+        if self._radar_availability.get(key) == "offline":
+            return False
+        grace_until = self._radar_reconnecting_until.get(key)
+        if grace_until is not None:
+            if time.time() < grace_until:
+                return False
+            self._radar_reconnecting_until.pop(key, None)
+        return True
+    def is_map_available(self, map_group: str) -> bool:
+        """Return False when all active (non-paused) radars in a map group are offline."""
+        radars = (self.data or {}).get("radars", {})
+        target_group = str(map_group or "default").lower()
+        active_radars = [
+            r_name for r_name, r_conf in radars.items()
+            if str(r_conf.get("map_group", "default")).lower() == target_group
+            and not r_conf.get("paused", False)
+        ]
+        if not active_radars:
+            return True
+        return any(self.is_radar_available(r_name) for r_name in active_radars)
     def _get_empty_data(self):
         return {
             "version": DATA_VERSION,

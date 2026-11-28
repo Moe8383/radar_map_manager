@@ -93,8 +93,14 @@ class RadarZoneCountSensor(CoordinatorEntity, SensorEntity):
         map_str = new_config["map_group"].replace("_", " ").title()
         self._attr_name = f"RMM {map_str} {new_config['zone_name']} Count"
         self.async_write_ha_state()
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.is_map_available(self._map_group)
     @callback
     def _handle_coordinator_update(self) -> None:
+        if not self.available:
+            self.async_write_ha_state()
+            return
         data = self.coordinator.data or {}
         maps_data = data.get('maps', {})
         target_map_data = maps_data.get(self._map_group)

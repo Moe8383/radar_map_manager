@@ -1,5 +1,5 @@
 import { RadarMath } from './radar-math.js?v=1.3.24';
-import { RadarUI } from './radar-ui.js?v=1.3.24';
+import { RadarUI } from './radar-ui.js?v=1.3.25';
 import { RadarRenderer } from './radar-renderer.js?v=1.3.24'; 
 import { RadarEditor } from './radar-editor.js?v=1.3.24';
 const CARD_I18N = {
@@ -251,6 +251,57 @@ class RadarMapCardNative extends HTMLElement {
             this.ignoreUpdatesUntil = 0;
         }
     }
+    saveFollowZonesPrefs(radarName, enabled, types) {
+        if (!radarName || radarName === 'rd_default') return;
+        if (!this.radarFollowZonesPrefs) this.radarFollowZonesPrefs = {};
+        this.radarFollowZonesPrefs[radarName] = {
+            enabled: !!enabled,
+            types: types ? { ...types } : { hw_detect_zones: true, hw_block_zones: false, hw_stay_zones: false }
+        };
+        try {
+            localStorage.setItem('rmm_follow_zones_prefs', JSON.stringify(this.radarFollowZonesPrefs));
+        } catch(e) {}
+    }
+    getFollowZonesPrefs(radarName) {
+        if (!this.radarFollowZonesPrefs) {
+            try {
+                const raw = localStorage.getItem('rmm_follow_zones_prefs');
+                this.radarFollowZonesPrefs = raw ? JSON.parse(raw) : {};
+            } catch(e) {
+                this.radarFollowZonesPrefs = {};
+            }
+        }
+        return this.radarFollowZonesPrefs[radarName] || null;
+    }
+    applyFollowZonesPrefsForRadar(radarName) {
+        if (!radarName || radarName === 'rd_default') {
+            this.state.followZonesEnabled = false;
+            return;
+        }
+        const savedPrefs = this.getFollowZonesPrefs(radarName);
+        if (savedPrefs) {
+            this.state.followZonesEnabled = !!savedPrefs.enabled;
+            this.state.followZoneTypes = savedPrefs.types ? { ...savedPrefs.types } : { hw_detect_zones: true, hw_block_zones: false, hw_stay_zones: false };
+        } else {
+            const rData = this.state.data && this.state.data[radarName];
+            const caps = (rData && rData.capabilities) || {};
+            let isExclusive = !!(rData && (rData.capabilities || rData.device_pin || rData.radar_ip || rData.auth_passed));
+            if (!isExclusive && this._hass && this._hass.states) {
+                const safeName = radarName.toLowerCase().replace(/ /g, "_").replace(/-/g, "_");
+                if (this._hass.states[`update.${safeName}_firmware`] || Object.keys(this._hass.states).some(k => k.startsWith(`update.${safeName}`) && k.includes('firmware'))) {
+                    isExclusive = true;
+                }
+            }
+            const hasHwZones = !!(caps.max_hw_zones > 0 || caps.hw_blind_zone);
+            if (isExclusive && hasHwZones) {
+                this.state.followZonesEnabled = true;
+                this.state.followZoneTypes = { hw_detect_zones: true, hw_block_zones: false, hw_stay_zones: false };
+            } else {
+                this.state.followZonesEnabled = false;
+                this.state.followZoneTypes = { hw_detect_zones: true, hw_block_zones: false, hw_stay_zones: false };
+            }
+        }
+    }
     handleNewData(rawData) {
         if (this.ignoreUpdatesUntil > 0 && Date.now() < this.ignoreUpdatesUntil) return;
         const isFrozen = this.state.calibration && this.state.calibration.active;
@@ -258,6 +309,7 @@ class RadarMapCardNative extends HTMLElement {
             this.fullRawData = JSON.parse(JSON.stringify(rawData));
             this.state.data = this._adaptV2ToV1(rawData);
             this.state.historyStack = [];
+            this.state.layoutChanges = {}; 
             this.initWebSockets();
             this.state.directFusedTargets = this.state.fused_targets || [];
             const renderMode = this.state.data?.global_config?.target_render_mode || this.config.target_render_mode || 'css';
@@ -267,6 +319,9 @@ class RadarMapCardNative extends HTMLElement {
             this.state.hass = this.getMockHass(this.state.rawHass);
             this.renderer.draw(this.state, this.config, this.state.hass);
             this.ui.updateStatus(this.state, this.config);
+            if (this.state.editMode === 'layout' && (!this.state.dragState || !this.state.dragState.isDragging)) {
+                this.ui.updateLayoutInputs(this.state, this.state.hass);
+            }
         }
     }
     _adaptV2ToV1(v2Data) {
@@ -619,10 +674,13 @@ class RadarMapCardNative extends HTMLElement {
             onRadarChange: (val) => { 
                 that.state.radar = val; 
                 that.resetSelection(); 
-                that.state.followZonesEnabled = false; 
                 that.state.hasHwZoneChanges = false; 
                 that.state.origFollowZonesSnapshot = null; 
+                that.applyFollowZonesPrefsForRadar(val);
                 that.ui.updateRadarList(that.state, that.config); 
+            },
+            onFollowZonesChange: (enabled, types) => {
+                that.saveFollowZonesPrefs(that.state.radar, enabled, types);
             },
             onLayoutParamChange: (k, v) => { 
                 if(!that.state.layoutChanges) that.state.layoutChanges = {};

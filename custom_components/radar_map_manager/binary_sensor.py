@@ -94,6 +94,9 @@ class RadarZoneSensor(CoordinatorEntity, BinarySensorEntity):
     def unique_id(self):
         return self._unique_id
     @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.is_map_available(self.config['map_group'])
+    @property
     def is_on(self):
         return self._is_on
     def update_config(self, new_config):
@@ -103,6 +106,9 @@ class RadarZoneSensor(CoordinatorEntity, BinarySensorEntity):
         self.async_write_ha_state()
     @callback
     def _handle_coordinator_update(self) -> None:
+        if not self.available:
+            self.async_write_ha_state()
+            return
         data = self.coordinator.data or {}
         map_group = self.config['map_group']
         zone_points = self.config.get('points', [])
@@ -234,6 +240,9 @@ class RadarFallSensor(CoordinatorEntity, BinarySensorEntity):
     def unique_id(self):
         return self._unique_id
     @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.is_map_available(self._map_group)
+    @property
     def is_on(self):
         return self._is_on
     @property
@@ -253,6 +262,9 @@ class RadarFallSensor(CoordinatorEntity, BinarySensorEntity):
         }
     @callback
     def _handle_coordinator_update(self) -> None:
+        if not self.available:
+            self.async_write_ha_state()
+            return
         data = self.coordinator.data or {}
         maps_data = data.get('maps', {})
         target_map_data = maps_data.get(self._map_group)

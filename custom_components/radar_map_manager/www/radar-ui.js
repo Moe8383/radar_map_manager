@@ -1,6 +1,6 @@
 
 const UI_I18N = {
-    "panel_title": { zh: "::: 雷达地图中控 (RMM)", en: "::: Radar Map Manager" },
+    "panel_title": { zh: "::: RMM", en: "::: RMM" },
     "win_min": { zh: "最小化/展开", en: "Minimize" },
     "win_close": { zh: "关闭", en: "Close" },
     "win_lang": { zh: "语言: 中文 (点击切换至 English)", en: "Language: English (Click to switch to 中文)" },
@@ -21,18 +21,18 @@ const UI_I18N = {
     "tip_zone_view_focus": { zh: "防区视图：🎯 聚焦当前类型", en: "Zone View: 🎯 Focus Active Type" },
     "tip_zone_view_all": { zh: "防区视图：🌐 全景微缩模式", en: "Zone View: 🌐 All Subtle Mode" },
     "tip_zone_view_hidden": { zh: "防区视图：👁️‍🗨️ 隐藏防区几何", en: "Zone View: 👁️‍🗨️ Hide Zones" },
-    "zone_monitor": { zh: "监控区 (Monitor)", en: "Monitor" },
-    "zone_hw_detect": { zh: "硬件探测区 (Detect)", en: "HW Detect" },
-    "zone_hw_block": { zh: "硬件屏蔽区 (Block)", en: "HW Block" },
-    "zone_hw_stay": { zh: "硬件驻留区 (Stay)", en: "HW Stay" },
+    "zone_monitor": { zh: "监控区", en: "Monitor" },
+    "zone_hw_detect": { zh: "硬件探测区", en: "HW Detect" },
+    "zone_hw_block": { zh: "硬件屏蔽区", en: "HW Block" },
+    "zone_hw_stay": { zh: "硬件驻留区", en: "HW Stay" },
     "lbl_follow_zones": { zh: "区域随动", en: "Zone Follow" },
     "chip_follow_detect": { zh: "🟩 探测", en: "🟩 Det" },
     "chip_follow_block": { zh: "🟥 屏蔽", en: "🟥 Blk" },
     "chip_follow_stay": { zh: "🟪 驻留", en: "🟪 Stay" },
     "tip_follow_zones": { zh: "移动或旋转雷达时，选中的硬件区域随本体同步变换", en: "Sync selected hardware zones with radar position & rotation" },
-    "tip_follow_detect": { zh: "硬件探测区 (Detect)", en: "HW Detect Zone" },
-    "tip_follow_block": { zh: "硬件屏蔽区 (Block)", en: "HW Block Zone" },
-    "tip_follow_stay": { zh: "硬件驻留区 (Stay)", en: "HW Stay Zone" },
+    "tip_follow_detect": { zh: "硬件探测区", en: "HW Detect Zone" },
+    "tip_follow_block": { zh: "硬件屏蔽区", en: "HW Block Zone" },
+    "tip_follow_stay": { zh: "硬件驻留区", en: "HW Stay Zone" },
     "lbl_x": { zh: "X", en: "X" },
     "lbl_y": { zh: "Y", en: "Y" },
     "lbl_rot": { zh: "角度", en: "Rot" },
@@ -60,10 +60,10 @@ const UI_I18N = {
     "btn_save_layout": { zh: "保存", en: "SAVE" },
     "btn_undo_layout": { zh: "撤销", en: "Undo" },
     "btn_freeze": { zh: "冻结", en: "Freeze" },
-    "zone_include": { zh: "触发防区 (Include)", en: "Detect Trigger" },
-    "zone_exclude": { zh: "排除防区 (Exclude)", en: "Detect Exclude" },
-    "zone_entrance": { zh: "入口防区 (Entrance)", en: "Entrance Zone" },
-    "zone_stationary": { zh: "静止保持区 (Stationary)", en: "Stationary Hold" },
+    "zone_include": { zh: "触发防区", en: "Detect Trigger" },
+    "zone_exclude": { zh: "排除防区", en: "Detect Exclude" },
+    "zone_entrance": { zh: "入口防区", en: "Entrance Zone" },
+    "zone_stationary": { zh: "静止保持区", en: "Stationary Hold" },
     "ph_zone_name": { zh: "防区名称", en: "Name" },
     "lbl_delay": { zh: "延迟", en: "Dly" },
     "title_delay": { zh: "离开防区后延迟关闭传感器 (秒)", en: "Delay before turning off sensor (seconds)" },
@@ -81,8 +81,8 @@ const UI_I18N = {
     "btn_cancel_x": { zh: "取消 X", en: "Cancel X" },
     "btn_cancel_y": { zh: "取消 Y", en: "Cancel Y" },
     "scale_uncalib": { zh: "未标定", en: "Uncalib" },
-    "lbl_opacity": { zh: "透明度", en: "Opacity" },
-    "title_opacity": { zh: "面板整体透明度 (布局/防区/设置)", en: "Panel Opacity (Layout/Zones/Set)" },
+    "lbl_opacity": { zh: "不透明度", en: "Opacity" },
+    "title_opacity": { zh: "面板磨玻璃背景不透明度 (数值越低越透明，文本保持清晰)", en: "Panel Glass Background Opacity (lower = more transparent, text stays sharp)" },
     "lbl_stroke": { zh: "线宽", en: "Stroke" },
     "title_stroke": { zh: "防区线条基准粗细 (等比例联动缩放)", en: "Zone Stroke Width (Proportional Scaling)" },
     "lbl_interval": { zh: "间隔", en: "Interval" },
@@ -132,8 +132,8 @@ const UI_I18N = {
     "title_fall_dur": { zh: "跌倒持续确认时间 (秒)", en: "Fall Confirmation Delay (seconds)" },
     "lbl_render_mode": { zh: "引擎", en: "Engine" },
     "title_render_mode": { zh: "目标平滑与渲染引擎：极速硬件加速 (CSS, 推荐) / 动效预测引擎 (Canvas)", en: "Target Rendering Engine: Native Hardware (CSS, Rec.) / Kinematic Engine (Canvas)" },
-    "opt_render_css": { zh: "极速硬件加速 (CSS, 推荐)", en: "Native Hardware (CSS, Rec.)" },
-    "opt_render_canvas": { zh: "动效预测引擎 (Canvas)", en: "Kinematic Engine (Canvas)" },
+    "opt_render_css": { zh: "极速硬件加速（推荐）", en: "Native Hardware (CSS, Rec.)" },
+    "opt_render_canvas": { zh: "动效预测引擎", en: "Kinematic Engine (Canvas)" },
     "no_radars": { zh: "暂无雷达", en: "No radars" }
 };
 export class RadarUI {
@@ -165,7 +165,6 @@ export class RadarUI {
         const newLang = this.isZh(state) ? 'en' : 'zh';
         localStorage.setItem('rmm_panel_lang', newLang);
         this.applyTranslations(state, config);
-        this.updateTabs(state);
         this.updateStatus(state, config);
         if (state.editMode === 'settings') {
             this.updateSettingsInputs(state);
@@ -201,7 +200,8 @@ export class RadarUI {
             btnLang.title = t('win_lang');
         }
         const elTitle = this.root.querySelector('.panel-header .title-text');
-        if (elTitle) elTitle.innerText = t('panel_title');
+        if (elTitle) elTitle.innerText = '::: RMM';
+        this.updateHeaderMapGroup(state, config);
         const btnMin = this.root.getElementById('btn-min-panel');
         if (btnMin) btnMin.title = t('win_min');
         const btnClose = this.root.getElementById('btn-close-panel');
@@ -574,41 +574,66 @@ export class RadarUI {
             #edit-ui { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
             #edit-ui.show { display: block; }
             .radar-panel {
+                --rmm-glass-alpha: 0.56;
+                --rmm-header-alpha: 0.66;
+                --rmm-surface-alpha: 0.42;
                 position: absolute; right: 5px; top: 35px; width: 230px; 
-                background: rgba(20, 20, 20, 0.9); backdrop-filter: blur(5px);
-                border: 1px solid #444; box-shadow: 0 4px 10px rgba(0,0,0,0.5); 
-                border-radius: 6px; color: #ddd; display: flex; flex-direction: column;
+                background: rgba(18, 22, 30, var(--rmm-glass-alpha));
+                -webkit-backdrop-filter: blur(18px) saturate(165%);
+                backdrop-filter: blur(18px) saturate(165%);
+                border: 1px solid rgba(255, 255, 255, 0.20);
+                box-shadow: 0 8px 30px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.16); 
+                border-radius: 8px; color: #e8edf5; display: flex; flex-direction: column;
                 pointer-events: auto; font-family: sans-serif; font-size: 10px;
-                overscroll-behavior: contain; transition: opacity 0.15s ease-out, height 0.3s;
+                overscroll-behavior: contain; transition: background 0.15s ease-out, height 0.3s;
             }
             .radar-panel.collapsed .panel-body { display: none; }
             .radar-panel.collapsed { width: 180px; }
             .panel-header {
-                padding: 6px 8px; background: linear-gradient(to bottom, #3a3a3a, #2a2a2a);
-                border-bottom: 1px solid #444; border-radius: 5px 5px 0 0;
-                font-weight: bold; color: #ccc; display: flex; justify-content: space-between; align-items: center;
-                cursor: move;
+                padding: 6px 8px;
+                background: linear-gradient(to bottom, rgba(58, 64, 78, var(--rmm-header-alpha)), rgba(32, 36, 46, var(--rmm-header-alpha)));
+                border-bottom: 1px solid rgba(255, 255, 255, 0.14); border-radius: 7px 7px 0 0;
+                font-weight: bold; color: #dce4f0; display: flex; justify-content: space-between; align-items: center;
+                cursor: move; gap: 4px;
             }
-            .panel-header .title-text { pointer-events: none; flex: 1; } 
-            .panel-header .win-controls { display: flex; gap: 6px; align-items: center; pointer-events: auto; }
+            .panel-header .title-wrap {
+                pointer-events: none; flex: 1; min-width: 0;
+                display: flex; align-items: center; gap: 5px; overflow: hidden;
+            }
+            .panel-header .title-text { pointer-events: none; flex-shrink: 0; white-space: nowrap; font-weight: 700; letter-spacing: 0.2px; }
+            .map-group-badge {
+                pointer-events: none; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap;
+                display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 9999px;
+                background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.18);
+                color: #8fd3ff; font-size: 9.5px; font-weight: 600; line-height: 14px;
+            }
+            .map-group-track { pointer-events: none; display: inline-block; white-space: nowrap; will-change: transform; }
+            .map-group-track.is-scrolling { animation: rmmMapGroupMarquee var(--rmm-marquee-dur, 7s) ease-in-out infinite; }
+            @keyframes rmmMapGroupMarquee {
+                0%, 18% { transform: translateX(0); }
+                45%, 65% { transform: translateX(var(--rmm-scroll-x, 0px)); }
+                92%, 100% { transform: translateX(0); }
+            }
+            .panel-header .win-controls { display: flex; gap: 6px; align-items: center; pointer-events: auto; flex-shrink: 0; }
             .panel-header .win-btn { cursor: pointer; font-size: 14px; font-weight: bold; color: #aaa; }
             .panel-header .win-btn:hover { color: white; }
-            #btn-toggle-lang { font-size: 9px; font-weight: bold; padding: 0 6px; height: 16px; line-height: 14px; border: 1px solid #555; border-radius: 9999px; background: #222; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; user-select: none; transition: all 0.2s; }
+            #btn-toggle-lang { font-size: 9px; font-weight: bold; padding: 0 6px; height: 16px; line-height: 14px; border: 1px solid rgba(255,255,255,0.25); border-radius: 9999px; background: rgba(16, 20, 28, var(--rmm-surface-alpha)); color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; user-select: none; transition: all 0.2s; }
             #btn-toggle-lang:hover { background: #1976D2; border-color: #1976D2; color: white; }
             .panel-body { padding: 5px; display: flex; flex-direction: column; gap: 4px; }
-            .tabs { display: flex; gap: 2px; margin-bottom: 4px; background: #181818; padding: 2px; border-radius: 9999px; border: 1px solid #333; }
-            .tabs button { background: transparent; border: none; color: #888; padding: 3px 0; border-radius: 9999px; font-size: 10px; flex: 1; font-weight: bold; cursor: pointer; transition: all 0.2s; }
-            .tabs button:hover { background: #2a2a2a; color: #ccc; }
+            .tabs { display: flex; gap: 2px; margin-bottom: 4px; background: rgba(12, 15, 22, var(--rmm-surface-alpha)); padding: 2px; border-radius: 9999px; border: 1px solid rgba(255, 255, 255, 0.12); }
+            .tabs button { background: transparent; border: none; color: #9aa4b4; padding: 3px 0; border-radius: 9999px; font-size: 10px; flex: 1; font-weight: bold; cursor: pointer; transition: all 0.2s; }
+            .tabs button:hover { background: rgba(255, 255, 255, 0.10); color: #e2e8f0; }
             .tabs button.active { background: #1976D2; color: white; border-radius: 9999px; }
             .content { display: flex; flex-direction: column; gap: 3px; }
             .hidden { display: none !important; }
             .row { display: flex; align-items: center; gap: 3px; margin-bottom: 2px; width: 100%; box-sizing: border-box; }
-            .row label { color: #aaa; width: auto; text-align: right; margin-right: 1px; font-size: 9px; flex-shrink: 0; white-space: nowrap; }
-            .chk-label { display: flex; align-items: center; padding: 1px 6px; border: 1px solid #333; border-radius: 9999px; background: #222; cursor: pointer; white-space: nowrap; transition: all 0.2s; }
-            .chk-label:hover { background: #333; }
+            .row label { color: #b8c2d0; width: auto; text-align: right; margin-right: 1px; font-size: 9px; flex-shrink: 0; white-space: nowrap; }
+            .chk-label { display: flex; align-items: center; padding: 1px 6px; border: 1px solid rgba(255,255,255,0.14); border-radius: 9999px; background: rgba(16, 20, 28, var(--rmm-surface-alpha)); cursor: pointer; white-space: nowrap; transition: all 0.2s; }
+            .chk-label:hover { background: rgba(255,255,255,0.14); }
             .chk-label input { margin: 0 2px 0 0; }
-            .chk-label span { font-size: 9px; color: #ccc; }
-            input[type="number"], input[type="text"], select { background: #111; border: 1px solid #333; color: white; padding: 1px 3px; border-radius: 2px; flex: 1; min-width: 0; font-size: 10px; height: 18px; }
+            .chk-label span { font-size: 9px; color: #dbe2ec; }
+            input[type="number"], input[type="text"], select { background: rgba(10, 13, 18, var(--rmm-surface-alpha)); border: 1px solid rgba(255,255,255,0.16); color: #f0f4fa; padding: 1px 3px; border-radius: 3px; flex: 1; min-width: 0; font-size: 10px; height: 18px; }
+            select option { background: #1c1f28; color: #f0f4fa; }
             input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
             input[type="number"] { -moz-appearance: textfield; }
             input[type="color"] { padding: 0; border: none; height: 20px; background: none; }
@@ -630,7 +655,7 @@ export class RadarUI {
             button.warning { background: #F57F17 !important; border-color: #E65100 !important; color: black !important; }
             button.danger { background: #C62828 !important; border-color: #B71C1c !important; color: white !important; }
             button.info { background: #00838F !important; border-color: #006064 !important; color: white !important; }
-            .point-editor { background: #1a1a1a; padding: 2px; border-radius: 2px; opacity: 0.5; pointer-events: none; border: 1px solid #333; }
+            .point-editor { background: rgba(16, 20, 28, var(--rmm-surface-alpha)); padding: 2px; border-radius: 3px; opacity: 0.5; pointer-events: none; border: 1px solid rgba(255,255,255,0.12); }
             .scroll-area { max-height: 115px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; margin-right: -2px; }
             .scroll-area > * { flex-shrink: 0; } 
             .scroll-area::-webkit-scrollbar { width: 3px; }
@@ -663,7 +688,10 @@ export class RadarUI {
         div.innerHTML = `
             <div id="panel" class="radar-panel">
                 <div id="panel-header" class="panel-header">
-                    <span class="title-text">::: Radar Map Manager</span>
+                    <div class="title-wrap">
+                        <span class="title-text">::: RMM</span>
+                        <span id="panel-map-group" class="map-group-badge"><span id="panel-map-group-track" class="map-group-track">default</span></span>
+                    </div>
                     <div class="win-controls">
                         <span id="btn-toggle-lang" title="Toggle Language / 切换中英文">中</span>
                         <span id="btn-min-panel" class="win-btn" title="Minimize">_</span>
@@ -687,7 +715,7 @@ export class RadarUI {
                             </div>
                         </div>
                         <div class="row" style="margin-bottom: 4px;">
-                            <select id="sel-radar-zone-type" style="flex:1; min-width:0; height:22px; background:#222; color:white; border:1px solid #444;">
+                            <select id="sel-radar-zone-type" style="flex:1; min-width:0; height:22px;">
                                 <option value="monitor_zones">🟨 Monitor</option>
                                 <option value="hw_detect_zones">🟩 HW Detect</option>
                                 <option value="hw_block_zones">🟥 HW Block</option>
@@ -741,7 +769,7 @@ export class RadarUI {
                                     <div style="display:flex; align-items: center; gap:3px; flex-shrink: 0;">
                                         <label class="chk-label" style="height:22px; box-sizing:border-box; padding:0 6px;"><input type="checkbox" id="layout-ceiling"><span>Ceiling</span></label>
                                         <label class="chk-label" style="height:22px; box-sizing:border-box; padding:0 6px;"><input type="checkbox" id="layout-mirror"><span>Mirror</span></label>
-                                        <select id="layout-radar-type" style="width:38px; height:22px; box-sizing:border-box; background:#222; color:white; border:1px solid #333; border-radius:3px; padding:0 1px; font-size:10px; cursor:pointer;" title="Radar Dimension Type">
+                                        <select id="layout-radar-type" style="width:38px; height:22px; box-sizing:border-box; border-radius:3px; padding:0 1px; font-size:10px; cursor:pointer;" title="Radar Dimension Type">
                                             <option value="1">2D</option>
                                             <option value="2">2.5D</option>
                                             <option value="3">3D</option>
@@ -874,9 +902,9 @@ export class RadarUI {
                         <!-- ✨ [新增]: 目标渲染引擎模式选择 -->
                         <div class="row" id="row-render-mode" style="padding-bottom: 3px;">
                             <label style="width:40px; text-align:right; color:#1976D2; font-weight:bold; margin-right:1px;" title="Target Rendering Engine">Engine</label>
-                            <select id="sel-render-mode" style="flex:1; height:18px; font-size:9px; background:#111; color:#fff; border:1px solid #444; border-radius:3px; padding:0 2px; cursor:pointer;" title="Target Rendering Mode">
-                                <option value="css">极速硬件加速 (CSS, 推荐)</option>
-                                <option value="canvas">动效预测引擎 (Canvas)</option>
+                            <select id="sel-render-mode" style="flex:1; height:18px; font-size:9px; border-radius:3px; padding:0 2px; cursor:pointer;" title="Target Rendering Mode">
+                                <option value="css">极速硬件加速（推荐）</option>
+                                <option value="canvas">动效预测引擎</option>
                             </select>
                         </div>
                         <!-- ✨ [新增]: 航向箭头复选框 -->
@@ -887,10 +915,10 @@ export class RadarUI {
                             <input type="checkbox" id="chk-show-trails" style="margin:0 2px 0 0; width:13px; height:13px; cursor:pointer;" title="Show Movement Trails">
                             <span style="font-size:9px; color:#888; flex:1; margin-left:2px;"></span>
                         </div>
-                        <div class="row" style="justify-content: space-between; border-bottom: 1px solid #333; padding-bottom: 4px; margin-bottom: 4px;">
+                        <div class="row" style="justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.12); padding-bottom: 4px; margin-bottom: 4px;">
                             <div style="display:flex; align-items:center; gap:2px;">
                                 <label style="width:40px">Color</label>
-                                <div style="display:flex; align-items:center; background:#111; border:1px solid #333; border-radius:2px; padding:1px; height:18px; box-sizing:border-box;">
+                                <div style="display:flex; align-items:center; background:rgba(10, 13, 18, var(--rmm-surface-alpha)); border:1px solid rgba(255,255,255,0.16); border-radius:3px; padding:1px; height:18px; box-sizing:border-box;">
                                     <input type="color" id="set-fused-color" style="width:14px; height:14px; cursor:pointer; padding:0; border:none; background:none;">
                                     <span id="val-fused-color" style="font-size:9px; padding:0 3px; color:#ccc; text-transform:uppercase;">#FFD700</span>
                                 </div>
@@ -1030,22 +1058,62 @@ export class RadarUI {
             };
         }
         this.applyTranslations(state, config);
-        if (state && state.data && state.data.global_config && state.data.global_config.panel_opacity !== undefined) {
-            const panel = div.querySelector('#panel');
-            if (panel) {
-                const opacVal = Math.max(0.2, Math.min(1.0, parseFloat(state.data.global_config.panel_opacity)));
-                panel.style.opacity = opacVal;
-            }
+        const mgBadge = div.querySelector('#panel-map-group');
+        if (mgBadge && typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(() => this.updateHeaderMapGroup(state, config));
+            ro.observe(mgBadge);
+        }
+        requestAnimationFrame(() => this.updateHeaderMapGroup(state, config));
+        const initOpac = (state && state.data && state.data.global_config && state.data.global_config.panel_opacity !== undefined)
+            ? parseFloat(state.data.global_config.panel_opacity)
+            : 1.0;
+        this.applyPanelGlassOpacity(initOpac);
+    }
+    updateHeaderMapGroup(state, config) {
+        const badge = this.root.getElementById('panel-map-group');
+        const track = this.root.getElementById('panel-map-group-track');
+        const header = this.root.getElementById('panel-header');
+        if (!badge || !track) return;
+        const mg = String((state && state.mapGroup) || (config && config.map_group) || 'default');
+        if (track.textContent !== mg) {
+            track.textContent = mg;
+        }
+        if (header) {
+            header.title = `RMM — ${mg}`;
+        }
+        track.classList.remove('is-scrolling');
+        const overflow = track.scrollWidth - badge.clientWidth;
+        if (badge.clientWidth > 0 && overflow > 1) {
+            const dist = overflow + 4;
+            const dur = Math.max(4.5, (dist / 22) + 3.0);
+            track.style.setProperty('--rmm-scroll-x', `-${dist}px`);
+            track.style.setProperty('--rmm-marquee-dur', `${dur.toFixed(1)}s`);
+            track.classList.add('is-scrolling');
+        } else {
+            track.style.removeProperty('--rmm-scroll-x');
+            track.style.removeProperty('--rmm-marquee-dur');
         }
     }
-    updateStatus(state, config) {
+    applyPanelGlassOpacity(rawVal) {
         const panelEl = this.root.getElementById('panel');
-        if (panelEl && state && state.data && state.data.global_config) {
+        if (!panelEl) return;
+        const val = Math.max(0.2, Math.min(1.0, isNaN(rawVal) ? 1.0 : rawVal));
+        const glassAlpha = (val * 0.56).toFixed(3);
+        const headerAlpha = (val * 0.66).toFixed(3);
+        const surfaceAlpha = (val * 0.42).toFixed(3);
+        panelEl.style.opacity = '1';
+        panelEl.style.setProperty('--rmm-glass-alpha', glassAlpha);
+        panelEl.style.setProperty('--rmm-header-alpha', headerAlpha);
+        panelEl.style.setProperty('--rmm-surface-alpha', surfaceAlpha);
+    }
+    updateStatus(state, config) {
+        this.updateHeaderMapGroup(state, config);
+        if (state && state.data && state.data.global_config) {
             const conf = state.data.global_config;
             const opacSlider = this.root.getElementById('set-opacity-range');
-            if (conf.panel_opacity !== undefined && this.root.activeElement !== opacSlider) {
-                const opacVal = Math.max(0.2, Math.min(1.0, parseFloat(conf.panel_opacity)));
-                panelEl.style.opacity = opacVal;
+            const isLocked = this._opacityLockUntil && Date.now() < this._opacityLockUntil;
+            if (!isLocked && conf.panel_opacity !== undefined && this.root.activeElement !== opacSlider) {
+                this.applyPanelGlassOpacity(parseFloat(conf.panel_opacity));
             }
         }
         const rootEl = this.root.getElementById('root');
@@ -1531,7 +1599,6 @@ export class RadarUI {
         const lblOpac = this.root.getElementById('val-opacity');
         const btnOpacMinus = this.root.getElementById('btn-opac-minus');
         const btnOpacPlus = this.root.getElementById('btn-opac-plus');
-        const panelEl = this.root.getElementById('panel');
         if (sliderOpac) {
             let opacVal = (conf.panel_opacity !== undefined) ? parseFloat(conf.panel_opacity) : 1.0;
             opacVal = Math.max(0.2, Math.min(1.0, opacVal));
@@ -1539,22 +1606,32 @@ export class RadarUI {
                 sliderOpac.value = opacVal;
                 if (lblOpac) lblOpac.innerText = `${Math.round(opacVal * 100)}%`;
             }
-            if (panelEl) {
-                panelEl.style.opacity = opacVal;
-            }
+            this.applyPanelGlassOpacity(opacVal);
             const applyOpacity = (val, save = false) => {
                 val = Math.max(0.2, Math.min(1.0, parseFloat(val.toFixed(2))));
                 sliderOpac.value = val;
                 if (lblOpac) lblOpac.innerText = `${Math.round(val * 100)}%`;
-                if (panelEl) panelEl.style.opacity = val;
+                this.applyPanelGlassOpacity(val);
+                if (!state.data.global_config) state.data.global_config = {};
+                state.data.global_config.panel_opacity = val;
                 if (save) {
+                    this._opacityLockUntil = Date.now() + 800;
+                    const host = this.root.host;
+                    const mg = state.mapGroup || 'default';
+                    if (host && host.fullRawData && host.fullRawData.maps && host.fullRawData.maps[mg]) {
+                        if (!host.fullRawData.maps[mg].config) host.fullRawData.maps[mg].config = {};
+                        host.fullRawData.maps[mg].config.panel_opacity = val;
+                    }
                     saveConfigBypass('panel_opacity', val);
                 }
             };
             sliderOpac.oninput = (e) => {
+                this._opacityLockUntil = Date.now() + 800;
                 const tempVal = parseFloat(e.target.value);
                 if (lblOpac) lblOpac.innerText = `${Math.round(tempVal * 100)}%`;
-                if (panelEl) panelEl.style.opacity = tempVal;
+                this.applyPanelGlassOpacity(tempVal);
+                if (!state.data.global_config) state.data.global_config = {};
+                state.data.global_config.panel_opacity = tempVal;
             };
             sliderOpac.onchange = (e) => {
                 applyOpacity(parseFloat(e.target.value), true);
@@ -2039,6 +2116,13 @@ export class RadarUI {
         if (!isExclusive || !hasHwZones) {
             rowFollow.style.display = 'none';
             return;
+        }
+        if (state.lastFollowRadar !== rName) {
+            state.lastFollowRadar = rName;
+            const card = this.root.host;
+            if (card && card.applyFollowZonesPrefsForRadar) {
+                card.applyFollowZonesPrefsForRadar(rName);
+            }
         }
         rowFollow.style.display = 'flex';
         const chk = this.root.getElementById('layout-follow-zones');

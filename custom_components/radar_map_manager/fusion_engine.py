@@ -381,6 +381,10 @@ class FusionEngine:
                         if dist_m < best_dist and dist_m < max_jump_m:
                             best_dist = dist_m
                             best_id = old_id
+            prev_seen_time = current_time
+            height_history = []
+            last_upright_h = None
+            last_upright_time = None
             fall_start_time = None
             if best_id is not None:
                 available_old.remove(best_id)
@@ -391,6 +395,13 @@ class FusionEngine:
                 is_verified = old_targets[best_id].get('is_verified', False)
                 is_valid_birth = old_targets[best_id].get('is_valid_birth', True)
                 fall_start_time = old_targets[best_id].get('fall_start_time')
+                prev_seen_time = old_targets[best_id].get('last_seen', current_time)
+                height_history = [
+                    (ts, h) for ts, h in old_targets[best_id].get('height_history', [])
+                    if (current_time - ts) <= 3.0
+                ]
+                last_upright_h = old_targets[best_id].get('last_upright_h')
+                last_upright_time = old_targets[best_id].get('last_upright_time')
                 if not is_verified:
                     current_alpha = 1.0
                 else:
@@ -464,6 +475,7 @@ class FusionEngine:
                         break
             final_posture = 'unknown'
             if avg_h is not None:
+                upright_floor = max(0.85, fall_threshold_h + 0.30)
                 if in_furniture_zone:
                     fall_start_time = None
                     if avg_h < 0.6: final_posture = 'resting'
@@ -476,12 +488,29 @@ class FusionEngine:
                 else:
                     if avg_h <= fall_threshold_h:
                         if fall_start_time is None:
-                            fall_start_time = current_time
-                        elapsed = current_time - fall_start_time
-                        if elapsed >= fall_duration:
-                            final_posture = 'fallen'
+                            has_rapid_drop = any(
+                                (current_time - ts) <= 2.5 and h >= upright_floor and (h - avg_h) >= 0.35
+                                for ts, h in height_history
+                            )
+                            if not has_rapid_drop and (is_resurrected or (current_time - prev_seen_time) > 0.8):
+                                if (
+                                    last_upright_time is not None
+                                    and (current_time - last_upright_time) <= 5.0
+                                    and last_upright_h is not None
+                                    and last_upright_h >= upright_floor
+                                    and (last_upright_h - avg_h) >= 0.35
+                                ):
+                                    has_rapid_drop = True
+                            if has_rapid_drop:
+                                fall_start_time = current_time
+                        if fall_start_time is not None:
+                            elapsed = current_time - fall_start_time
+                            if elapsed >= fall_duration:
+                                final_posture = 'fallen'
+                            else:
+                                final_posture = 'suspected_fall'
                         else:
-                            final_posture = 'suspected_fall'
+                            final_posture = 'sitting'
                     elif avg_h >= (fall_threshold_h + 0.10):
                         fall_start_time = None
                         if avg_h < 1.2: final_posture = 'sitting'
@@ -495,6 +524,10 @@ class FusionEngine:
                                 final_posture = 'suspected_fall'
                         else:
                             final_posture = 'sitting'
+                height_history.append((current_time, avg_h))
+                if avg_h >= upright_floor:
+                    last_upright_h = avg_h
+                    last_upright_time = current_time
             if is_verified:
                 currently_excluded = False
                 if exclude_zones:
@@ -536,6 +569,9 @@ class FusionEngine:
                 'last_seen': current_time,
                 'hibernating': False,
                 'fall_start_time': fall_start_time,
+                'height_history': height_history,
+                'last_upright_h': last_upright_h,
+                'last_upright_time': last_upright_time,
                 'posture': final_posture
             }
         active_verified_points = [
@@ -586,6 +622,14 @@ class FusionEngine:
         if not self.hass: return
         safe_map = map_id.lower().replace(" ", "_")
         entity_id = f"sensor.rmm_{safe_map}_master"
+        if self.coordinator and not self.coordinator.is_map_available(map_id):
+            attrs = {
+                "map_group": map_id, "count": 0,
+                "friendly_name": f"RMM {map_id} Master", "icon": "mdi:radar",
+                "targets": targets
+            }
+            self.hass.states.async_set(entity_id, "unavailable", attrs)
+            return
         active_count = sum(1 for t in targets if not (t.get("sources", []) and ("hibernating" in t["sources"] or "unverified" in t["sources"])))
         attrs = {
             "map_group": map_id, "count": active_count,
