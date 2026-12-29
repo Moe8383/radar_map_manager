@@ -143,7 +143,12 @@ const UI_I18N = {
     "title_render_mode": { zh: "目标平滑与渲染引擎：极速硬件加速 (CSS, 推荐) / 动效预测引擎 (Canvas)", en: "Target Rendering Engine: Native Hardware (CSS, Rec.) / Kinematic Engine (Canvas)" },
     "opt_render_css": { zh: "极速硬件加速（推荐）", en: "Native Hardware (CSS, Rec.)" },
     "opt_render_canvas": { zh: "动效预测引擎", en: "Kinematic Engine (Canvas)" },
-    "no_radars": { zh: "暂无雷达", en: "No radars" }
+    "no_radars": { zh: "暂无雷达", en: "No radars" },
+    "tag_offline": { zh: "离线", en: "Off" },
+    "tag_paused": { zh: "已暂停", en: "Paused" },
+    "status_radar_offline_pause": { zh: "雷达 {0} 已离线 (点击暂停)", en: "Radar {0} Offline (Click to Pause)" },
+    "hint_radar_offline": { zh: "⚠️ 当前雷达已离线{0}，请检查设备供电或网络连接", en: "⚠️ Radar is offline{0} — check power or network connection" },
+    "tip_offline_suffix": { zh: " [当前离线]", en: " [Offline]" }
 };
 export class RadarUI {
     constructor(root) {
@@ -159,6 +164,99 @@ export class RadarUI {
     }
     isZh(state) {
         return this.getLang(state) === 'zh';
+    }
+    isRadarOffline(state, rName) {
+        if (!rName || rName === 'rd_default') return false;
+        if (this.root && this.root.host && typeof this.root.host.isRadarOffline === 'function') {
+            return this.root.host.isRadarOffline(rName);
+        }
+        if (state && state.wsTargets && state.wsTargets[rName] && state.wsTargets[rName].connected === true) {
+            return false;
+        }
+        const onlineMap = state && state.radarOnlineMap;
+        if (onlineMap && typeof onlineMap === 'object') {
+            if (typeof onlineMap[rName] === 'boolean') return !onlineMap[rName];
+            const lowerTarget = rName.toLowerCase();
+            for (const [k, v] of Object.entries(onlineMap)) {
+                if (k.toLowerCase() === lowerTarget && typeof v === 'boolean') {
+                    return !v;
+                }
+            }
+        }
+        const rawHass = state && (state.rawHass || state.hass);
+        if (!rawHass || !rawHass.states) return false;
+        const states = rawHass.states;
+        const safeName = rName.toLowerCase().trim().replace(/[\s-]+/g, '_');
+        const candidates = [
+            `sensor.${safeName}_firmware_version`,
+            `sensor.${safeName}_version`,
+            `update.${safeName}_firmware_update`,
+            `update.${safeName}_firmware`,
+            `button.${safeName}_restart_radar`,
+            `sensor.${safeName}_target_count`,
+            `sensor.${safeName}_presence_target_count`,
+            `sensor.${safeName}_total_targets`,
+            `binary_sensor.${safeName}_presence`,
+            `sensor.${safeName}_target_1_x`,
+            `sensor.${safeName}_distance`
+        ];
+        const foundStates = [];
+        const seen = new Set();
+        candidates.forEach(eid => {
+            if (states[eid]) {
+                foundStates.push(states[eid]);
+                seen.add(eid);
+            }
+        });
+        const extraRe = new RegExp(`^(sensor|update|button)\\.${safeName}_(firmware|version|restart_radar|target_count)`);
+        Object.keys(states).forEach(eid => {
+            if (!seen.has(eid) && extraRe.test(eid)) {
+                foundStates.push(states[eid]);
+                seen.add(eid);
+            }
+        });
+        if (foundStates.length > 0 && foundStates.every(s => s && s.state === 'unavailable')) {
+            return true;
+        }
+        return false;
+    }
+    _resolveRadarHostForDisplay(state, rName, hass) {
+        const rData = state && state.data && state.data[rName];
+        const discIp = (this.root?.host?.fullRawData?.discovered_radars?.[rName]?.ip || '').trim();
+        let ip = (rData && (rData.radar_ip || rData.ip)) ? (rData.radar_ip || rData.ip).trim() : '';
+        if (discIp && (!ip || !ip.includes('://'))) {
+            ip = discIp;
+        }
+        const h = (state && state.rawHass) || hass;
+        if (!ip && h && h.devices) {
+            const rLower = rName.toLowerCase();
+            for (const dev of Object.values(h.devices)) {
+                const matchName = (dev.name && dev.name.toLowerCase() === rLower) ||
+                                  (dev.name_by_user && dev.name_by_user.toLowerCase() === rLower);
+                const matchId = dev.identifiers && dev.identifiers.some(ids => Array.isArray(ids) && ids.some(id => String(id).toLowerCase().includes(rLower)));
+                if ((matchName || matchId) && dev.configuration_url) {
+                    const m = dev.configuration_url.match(/https?:\/\/([^/:]+)/);
+                    if (m) { ip = m[1]; break; }
+                }
+            }
+        }
+        return ip;
+    }
+    updateOfflineHintUI(state, hass) {
+        const rowOffline = this.root.getElementById('row-radar-offline-hint');
+        const txtOffline = this.root.getElementById('hint-radar-offline-text');
+        if (!rowOffline || !txtOffline) return;
+        const sel = this.root.getElementById('sel-radar');
+        const rName = (state && state.radar) || (sel && sel.value) || '';
+        const isOffline = this.isRadarOffline(state, rName);
+        if (!rName || rName === 'rd_default' || !isOffline) {
+            rowOffline.style.display = 'none';
+            return;
+        }
+        const ip = this._resolveRadarHostForDisplay(state, rName, hass);
+        const ipPart = ip ? ` (${ip})` : '';
+        txtOffline.innerText = this.t('hint_radar_offline', state, ipPart);
+        rowOffline.style.display = 'block';
     }
     t(key, state, arg0 = '') {
         const isZh = this.isZh(state);
@@ -503,6 +601,7 @@ export class RadarUI {
         if (btnRestore) { btnRestore.innerText = t('btn_restore'); btnRestore.title = t('title_restore'); }
         const btnReset = this.root.getElementById('btn-reset');
         if (btnReset) { btnReset.innerText = t('btn_reset'); btnReset.title = t('title_reset'); }
+        this.updateOfflineHintUI(state, state && (state.rawHass || state.hass));
     }
     render(state, config) {
         this.injectStyles();
@@ -647,6 +746,7 @@ export class RadarUI {
             .rmm-seg-btn { height:17px !important; padding:0 6px !important; border:none !important; border-radius:9999px !important; background:transparent !important; color:#9aa4b4 !important; font-size:8.5px !important; font-weight:700 !important; cursor:pointer; line-height:17px; transition:all 0.2s; }
             .rmm-seg-btn.active { background:#03A9F4 !important; color:#fff !important; }
             .rmm-3d-hint { font-size:9px; line-height:1.3; padding:3px 6px; margin:2px 0; border-radius:4px; background:rgba(3, 169, 244, 0.14); border:1px solid rgba(3, 169, 244, 0.35); color:#8fd3ff; }
+            .rmm-offline-hint { font-size:9.5px; line-height:1.35; padding:4px 6px; margin:2px 0; border-radius:4px; background:rgba(220, 53, 69, 0.22); border:1px solid rgba(255, 82, 82, 0.55); color:#ffb4bc; font-weight:600; }
             .content { display: flex; flex-direction: column; gap: 3px; }
             .hidden { display: none !important; }
             .row { display: flex; align-items: center; gap: 3px; margin-bottom: 2px; width: 100%; box-sizing: border-box; }
@@ -753,6 +853,9 @@ export class RadarUI {
                             </div>
                         </div>
                         <div id="layout-scroll-area" class="scroll-area" style="display:flex; flex-direction:column; gap:3px;">
+                            <div id="row-radar-offline-hint" class="rmm-offline-hint" style="display:none;">
+                                <span id="hint-radar-offline-text"></span>
+                            </div>
                             <div id="row-follow-zones" class="row" style="display:none; justify-content:space-between; align-items:center; margin-bottom:4px; padding:2px 4px; background:var(--card-background-color, rgba(128,128,128,0.06)); border:1px solid var(--divider-color, rgba(128,128,128,0.15)); border-radius:4px; box-sizing:border-box;">
                                 <label class="chk-label" style="height:22px; padding:0 2px; font-size:11px; cursor:pointer;" title="${t('tip_follow_zones')}">
                                     <input type="checkbox" id="layout-follow-zones" style="margin-right:4px;">
@@ -2053,6 +2156,8 @@ export class RadarUI {
                 };
             }
         }
+        this.updateOfflineHintUI(state, hass);
+        const isOffline = this.isRadarOffline(state, rName);
         const btnPause = this.root.getElementById('btn-pause-radar');
         if (btnPause) {
             if (!rName || rName === 'rd_default') {
@@ -2070,6 +2175,10 @@ export class RadarUI {
                     btnPause.innerText = '▶';
                     btnPause.style.background = '#757575';
                     btnPause.title = isZh ? `雷达 ${rName} 已暂停 (点击开始)` : `Radar ${rName} Paused (Click to Start)`;
+                } else if (isOffline) {
+                    btnPause.innerText = '⚠️';
+                    btnPause.style.background = '#c62828';
+                    btnPause.title = this.t('status_radar_offline_pause', state, rName);
                 } else {
                     btnPause.innerText = '⏸';
                     btnPause.style.background = '#4CAF50';
@@ -2087,6 +2196,8 @@ export class RadarUI {
         const btnWeb = this.root.getElementById('btn-radar-web');
         const btnOta = this.root.getElementById('btn-radar-ota');
         const isZh = this.isZh(state);
+        const isOffline = this.isRadarOffline(state, rName);
+        const offSuffix = isOffline ? this.t('tip_offline_suffix', state) : '';
         const rData = state.data && state.data[rName];
         let isExclusiveRadar = !!(rData && (rData.capabilities || rData.device_pin || rData.radar_ip || rData.auth_passed));
         if (!isExclusiveRadar && hass && hass.states) {
@@ -2097,32 +2208,18 @@ export class RadarUI {
         }
         if (btnWeb) {
             btnWeb.style.display = isExclusiveRadar ? 'inline-flex' : 'none';
+            btnWeb.style.opacity = isOffline ? '0.65' : '1';
             if (isExclusiveRadar) {
-                const discIp = (this.root.host?.fullRawData?.discovered_radars?.[rName]?.ip || '').trim();
-                let ip = (rData && (rData.radar_ip || rData.ip)) ? (rData.radar_ip || rData.ip).trim() : '';
-                if (discIp && (!ip || !ip.includes('://'))) {
-                    ip = discIp;
-                }
-                if (!ip && hass && hass.devices) {
-                    const rLower = rName.toLowerCase();
-                    for (const dev of Object.values(hass.devices)) {
-                        const matchName = (dev.name && dev.name.toLowerCase() === rLower) ||
-                                          (dev.name_by_user && dev.name_by_user.toLowerCase() === rLower);
-                        const matchId = dev.identifiers && dev.identifiers.some(ids => Array.isArray(ids) && ids.some(id => String(id).toLowerCase().includes(rLower)));
-                        if ((matchName || matchId) && dev.configuration_url) {
-                            const m = dev.configuration_url.match(/https?:\/\/([^/:]+)/);
-                            if (m) { ip = m[1]; break; }
-                        }
-                    }
-                }
+                const ip = this._resolveRadarHostForDisplay(state, rName, hass);
                 const displayHost = ip || `${rName}.local`;
-                btnWeb.title = isZh
+                btnWeb.title = (isZh
                     ? `打开雷达 Web 控制台 (http://${displayHost.replace(/:81$/, '')})`
-                    : `Open Radar Web Console (http://${displayHost.replace(/:81$/, '')})`;
+                    : `Open Radar Web Console (http://${displayHost.replace(/:81$/, '')})`) + offSuffix;
             }
         }
         if (btnOta) {
             btnOta.style.display = isExclusiveRadar ? 'inline-flex' : 'none';
+            btnOta.style.opacity = isOffline ? '0.65' : '1';
             if (isExclusiveRadar) {
                 let safeName = rName.toLowerCase().replace(/ /g, "_").replace(/-/g, "_");
                 let updateEntId = `update.${safeName}_firmware`;
@@ -2135,16 +2232,16 @@ export class RadarUI {
                     btnOta.style.background = '#FF9800'; 
                     const curVer = updateEnt.attributes?.installed_version || '';
                     const newVer = updateEnt.attributes?.latest_version || '';
-                    btnOta.title = isZh 
+                    btnOta.title = (isZh 
                         ? `🚀 发现新固件！当前: ${curVer}, 最新: ${newVer} (点击升级)`
-                        : `🚀 New Firmware! Current: ${curVer}, Latest: ${newVer} (Click to Upgrade)`;
+                        : `🚀 New Firmware! Current: ${curVer}, Latest: ${newVer} (Click to Upgrade)`) + offSuffix;
                     btnOta.innerHTML = '⬆️<span style="position:absolute;top:-2px;right:-2px;width:6px;height:6px;background:#ff1744;border-radius:50%;"></span>';
                 } else {
                     btnOta.style.background = '#1976D2';
                     const curVer = updateEnt ? (updateEnt.attributes?.installed_version || '') : '';
-                    btnOta.title = isZh
+                    btnOta.title = (isZh
                         ? (curVer ? `固件已是最新 (${curVer})，点击可检查或重新升级` : "检查并升级 RMM 雷达固件 (Cloud OTA)")
-                        : (curVer ? `Firmware Up to Date (${curVer}), click to check/upgrade` : "Check & Upgrade Radar Firmware (Cloud OTA)");
+                        : (curVer ? `Firmware Up to Date (${curVer}), click to check/upgrade` : "Check & Upgrade Radar Firmware (Cloud OTA)")) + offSuffix;
                     btnOta.innerHTML = '☁️';
                 }
             }
@@ -2174,7 +2271,14 @@ export class RadarUI {
                         isEx = true;
                     }
                 }
-                const label = isEx ? `⭐ ${name}` : name;
+                const isOff = this.isRadarOffline(state, name);
+                const isPaused = !!(rData && rData.paused === true);
+                let label = isEx ? `⭐ ${name}` : name;
+                if (isOff) {
+                    label = `🔴 ${label} (${this.t('tag_offline', state)})`;
+                } else if (isPaused) {
+                    label = `⏸ ${label} (${this.t('tag_paused', state)})`;
+                }
                 const opt = new Option(label, name);
                 if (name === currentVal) opt.selected = true;
                 sel.add(opt);

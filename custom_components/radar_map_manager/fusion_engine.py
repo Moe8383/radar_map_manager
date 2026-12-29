@@ -82,6 +82,8 @@ class FusionEngine:
                 r_conf['targets'] = []
                 if r_conf.get("paused", False):
                     continue
+                if self.coordinator and not self.coordinator.is_radar_available(r_name):
+                    continue
                 for i in range(1, 6):
                     raw_point = self._get_radar_point(r_name, i)
                     if not raw_point: continue

@@ -1,7 +1,7 @@
-import { RadarMath } from './radar-math.js?v=1.3.26';
-import { RadarUI } from './radar-ui.js?v=1.3.26';
-import { RadarRenderer } from './radar-renderer.js?v=1.3.26'; 
-import { RadarEditor } from './radar-editor.js?v=1.3.26';
+import { RadarMath } from './radar-math.js?v=1.4.0';
+import { RadarUI } from './radar-ui.js?v=1.4.0';
+import { RadarRenderer } from './radar-renderer.js?v=1.4.0'; 
+import { RadarEditor } from './radar-editor.js?v=1.4.0';
 const CARD_I18N = {
     "proxy_ok": { "zh": "[RMM VIP] 雷达 {0} 代理认证成功！专属高频点云已通过 HA 隧道激活。", "en": "[RMM VIP] Radar {0} proxy auth successful! Exclusive high-frequency point cloud activated via HA tunnel." },
     "proxy_fail": { "zh": "[RMM VIP] 代理中继连接失败 ({0})，已静默降级为 MQTT 模式。", "en": "[RMM VIP] Proxy relay connection failed ({0}), silently downgraded to MQTT mode." }
@@ -39,7 +39,8 @@ class RadarMapCardNative extends HTMLElement {
             followZonesEnabled: false,
             followZoneTypes: { hw_detect_zones: true, hw_block_zones: false, hw_stay_zones: false },
             hasHwZoneChanges: false,
-            origFollowZonesSnapshot: null
+            origFollowZonesSnapshot: null,
+            radarOnlineMap: {}
         };
         this.ignoreUpdatesUntil = 0;
         this.isCreated = false;
@@ -302,12 +303,66 @@ class RadarMapCardNative extends HTMLElement {
             }
         }
     }
+    isRadarOffline(rName) {
+        if (!rName || rName === 'rd_default') return false;
+        if (this.state.wsTargets && this.state.wsTargets[rName] && this.state.wsTargets[rName].connected === true) {
+            return false;
+        }
+        const onlineMap = this.state.radarOnlineMap;
+        if (onlineMap && typeof onlineMap === 'object') {
+            if (typeof onlineMap[rName] === 'boolean') return !onlineMap[rName];
+            const lowerTarget = rName.toLowerCase();
+            for (const [k, v] of Object.entries(onlineMap)) {
+                if (k.toLowerCase() === lowerTarget && typeof v === 'boolean') {
+                    return !v;
+                }
+            }
+        }
+        const rawHass = this.state.rawHass || this._hass;
+        if (!rawHass || !rawHass.states) return false;
+        const states = rawHass.states;
+        const safeName = rName.toLowerCase().trim().replace(/[\s-]+/g, '_');
+        const candidates = [
+            `sensor.${safeName}_firmware_version`,
+            `sensor.${safeName}_version`,
+            `update.${safeName}_firmware_update`,
+            `update.${safeName}_firmware`,
+            `button.${safeName}_restart_radar`,
+            `sensor.${safeName}_target_count`,
+            `sensor.${safeName}_presence_target_count`,
+            `sensor.${safeName}_total_targets`,
+            `binary_sensor.${safeName}_presence`,
+            `sensor.${safeName}_target_1_x`,
+            `sensor.${safeName}_distance`
+        ];
+        const foundStates = [];
+        const seen = new Set();
+        candidates.forEach(eid => {
+            if (states[eid]) {
+                foundStates.push(states[eid]);
+                seen.add(eid);
+            }
+        });
+        const extraRe = new RegExp(`^(sensor|update|button)\\.${safeName}_(firmware|version|restart_radar|target_count)`);
+        Object.keys(states).forEach(eid => {
+            if (!seen.has(eid) && extraRe.test(eid)) {
+                foundStates.push(states[eid]);
+                seen.add(eid);
+            }
+        });
+        if (foundStates.length > 0 && foundStates.every(s => s && s.state === 'unavailable')) {
+            return true;
+        }
+        return false;
+    }
     handleNewData(rawData) {
         if (this.ignoreUpdatesUntil > 0 && Date.now() < this.ignoreUpdatesUntil) return;
         const isFrozen = this.state.calibration && this.state.calibration.active;
         if (!this.state.hasUnsavedChanges && !isFrozen) {
+            const prevOnlineJson = JSON.stringify(this.state.radarOnlineMap || {});
             this.fullRawData = JSON.parse(JSON.stringify(rawData));
             this.state.data = this._adaptV2ToV1(rawData);
+            const onlineChanged = (JSON.stringify(this.state.radarOnlineMap || {}) !== prevOnlineJson);
             this.state.historyStack = [];
             this.state.layoutChanges = {}; 
             this.initWebSockets();
@@ -319,6 +374,9 @@ class RadarMapCardNative extends HTMLElement {
             this.state.hass = this.getMockHass(this.state.rawHass);
             this.renderer.draw(this.state, this.config, this.state.hass);
             this.ui.updateStatus(this.state, this.config);
+            if (onlineChanged && this.state.editing) {
+                this.ui.updateRadarList(this.state, this.config);
+            }
             if (this.state.editMode === 'layout' && (!this.state.dragState || !this.state.dragState.isDragging)) {
                 this.ui.updateLayoutInputs(this.state, this.state.hass);
             }
@@ -331,6 +389,7 @@ class RadarMapCardNative extends HTMLElement {
         v1Data.global_zones = mapData.zones || { include_zones: [], exclude_zones: [] };
         v1Data.global_config = mapData.config || { update_interval: 0.1, merge_distance: 0.8 };
         this.state.fused_targets = mapData.targets || []; 
+        this.state.radarOnlineMap = (v2Data && v2Data.radar_online && typeof v2Data.radar_online === 'object') ? v2Data.radar_online : {};
         const allRadars = v2Data.radars || {};
         Object.keys(allRadars).forEach(rName => {
             if (rName === 'fused_targets') return; 
@@ -349,6 +408,28 @@ class RadarMapCardNative extends HTMLElement {
             if (['global_zones', 'global_config', 'fused_targets'].includes(rName)) continue;
             const pin = rConf.device_pin;
             if (!pin) continue;
+            if (!this.wsConnections[rName]) {
+                this.wsConnections[rName] = {};
+            }
+            const isOff = this.isRadarOffline(rName);
+            if (rConf.paused === true || isOff) {
+                if (this.wsConnections[rName].unsubscribe) {
+                    try { this.wsConnections[rName].unsubscribe(); } catch(e) {}
+                    this.wsConnections[rName].unsubscribe = null;
+                }
+                this.wsConnections[rName].isConnecting = false;
+                if (isOff) this.wsConnections[rName].wasOffline = true;
+                this.state.wsTargets[rName] = { connected: false, targets: [] };
+                if (this.renderer.activePointCloud && this.renderer.activePointCloud.rName === rName) {
+                    this.renderer.activePointCloud = null;
+                }
+                continue;
+            }
+            if (this.wsConnections[rName].wasOffline) {
+                this.wsConnections[rName].wasOffline = false;
+                this.wsConnections[rName].nextRetry = 0;
+                this.wsConnections[rName].retryCount = 0;
+            }
             const curIp = (rConf.radar_ip || rConf.ip || '').trim();
             if (this.wsConnections[rName]?.lastIp && curIp && this.wsConnections[rName].lastIp !== curIp) {
                 console.log(`RMM: 雷达 ${rName} IP 已变更为 ${curIp}，重新建立隧道`);
@@ -358,9 +439,6 @@ class RadarMapCardNative extends HTMLElement {
                 }
                 this.wsConnections[rName].isConnecting = false;
                 this.wsConnections[rName].nextRetry = 0;
-            }
-            if (!this.wsConnections[rName]) {
-                this.wsConnections[rName] = {};
             }
             this.wsConnections[rName].lastIp = curIp;
             if (!this.wsConnections[rName].unsubscribe && !this.wsConnections[rName].isConnecting) {

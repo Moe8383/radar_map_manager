@@ -593,6 +593,8 @@ export class RadarEditor {
             const discovered = [];
             if (!isEdit && this.host.fullRawData && this.host.fullRawData.discovered_radars) {
                 Object.entries(this.host.fullRawData.discovered_radars).forEach(([rName, caps]) => {
+                    if (caps && caps.online === false) return;
+                    if (this.ui && typeof this.ui.isRadarOffline === 'function' && this.ui.isRadarOffline(state, rName)) return;
                     if (!existingRadars.includes(rName)) {
                         let model = caps.model || "Unknown";
                         let mac = caps.mac ? ` - ${caps.mac}` : "";
@@ -601,9 +603,11 @@ export class RadarEditor {
                     }
                 });
             }
-            if (!isEdit && state.hass && state.hass.states) {
-                Object.keys(state.hass.states).forEach(entity_id => {
+            const rawHass = state.rawHass || state.hass;
+            if (!isEdit && rawHass && rawHass.states) {
+                Object.keys(rawHass.states).forEach(entity_id => {
                     if (entity_id.startsWith('sensor.') && entity_id.endsWith('_presence_target_count')) {
+                        if (rawHass.states[entity_id].state === 'unavailable') return;
                         let foundName = entity_id.split('.')[1].replace('_presence_target_count', '');
                         if (!existingRadars.includes(foundName) && !discovered.some(d => d.name === foundName)) {
                             discovered.push({ name: foundName, label: foundName });
@@ -1353,6 +1357,7 @@ export class RadarEditor {
             if (this.host && this.host.fullRawData) {
                 exportData = JSON.parse(JSON.stringify(this.host.fullRawData));
                 delete exportData.discovered_radars;
+                delete exportData.radar_online;
                 delete exportData._force_reset_history;
                 if (exportData.maps) {
                     Object.values(exportData.maps).forEach(m => {

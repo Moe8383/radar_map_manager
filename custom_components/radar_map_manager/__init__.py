@@ -538,6 +538,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             target_map = call.data.get("map_group") or "default"
             new_data = json.loads(json_str)
             new_data.pop("discovered_radars", None)
+            new_data.pop("radar_online", None)
             new_data.pop("_force_reset_history", None)
             import copy
             old_maps_cfg = {
@@ -690,6 +691,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                         coordinator._notify_listeners()
                 if r_name in coordinator.data.get("radars", {}):
                     coordinator.data["radars"][r_name]["mac"] = mac
+                is_radar_online = coordinator.is_radar_available(r_name)
+                caps["online"] = is_radar_online
+                degraded_caps["online"] = is_radar_online
                 hass.data[DOMAIN]["capabilities_cache"][r_name] = degraded_caps
                 hass.data[DOMAIN].setdefault("raw_capabilities_cache", {})[r_name] = caps.copy()
                 pending = hass.data[DOMAIN]["pending_auth"].get(r_name)
@@ -734,6 +738,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                 if not pending: return
                 if pending["mac"] != "" and pending["mac"] != mac_raw:
                     return
+                coordinator.mark_radar_data_received(r_name)
                 nonce = pending["nonce"]
                 is_manual_add = pending.get("is_manual_add", False)
                 radar_conf = coordinator.data.get("radars", {}).get(r_name, {})
@@ -1152,10 +1157,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                         hass.data[DOMAIN]["live_data"][r_name] = []
                     if r_name.lower() in hass.data[DOMAIN].get("live_data", {}):
                         hass.data[DOMAIN]["live_data"][r_name.lower()] = []
+                    hass.data[DOMAIN].get("last_seen_udp", {}).pop(r_name, None)
+                    hass.data[DOMAIN].get("last_seen_udp", {}).pop(r_name.lower(), None)
+                    if r_name in hass.data[DOMAIN].get("capabilities_cache", {}):
+                        hass.data[DOMAIN]["capabilities_cache"][r_name]["online"] = False
                     hass.async_create_task(processor.update(force=True))
                 elif status == "online":
                     _LOGGER.info(f"RMM: 雷达 '{r_name}' 已重新上线 (availability=online)")
                     coordinator.set_radar_availability(r_name, True)
+                    if r_name in hass.data[DOMAIN].get("capabilities_cache", {}):
+                        hass.data[DOMAIN]["capabilities_cache"][r_name]["online"] = True
                     hass.async_create_task(processor.update(force=True))
         except Exception:
             pass
@@ -1178,6 +1189,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         pin = radar_conf.get("device_pin", "").replace("-", "").strip()
         if not pin:
             connection.send_error(msg["id"], "unauthorized", "No PIN configured")
+            return
+        if not coordinator.is_radar_available(radar_name):
+            connection.send_error(msg["id"], "radar_offline", f"Radar '{radar_name}' is offline")
             return
         session = async_get_clientsession(hass)
         if radar_ip:
@@ -1335,6 +1349,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             await mqtt.async_subscribe(hass, "rmm_radar/+/availability", on_radar_availability)
             await mqtt.async_subscribe(hass, "rmm_radar/+/pair/request", async_on_pair_request)
             await mqtt.async_subscribe(hass, "rmm_radar/+/z_range/state", async_on_z_range_state)
+            coordinator.mark_mqtt_ready()
             _LOGGER.info("RMM: Successfully subscribed to info and auth topics")
         except Exception as e:
             _LOGGER.error(f"RMM: Failed to subscribe to info topic: {e}")

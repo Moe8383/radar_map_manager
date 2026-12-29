@@ -25,4 +25,5 @@ class RadarProcessor:
         data_to_send = dict(self._coordinator.data)
         from .const import DOMAIN
         data_to_send["discovered_radars"] = self.hass.data.get(DOMAIN, {}).get("capabilities_cache", {})
+        data_to_send["radar_online"] = self._coordinator.get_radars_availability_map()
         async_dispatcher_send(self.hass, "rmm_stream_update", data_to_send)

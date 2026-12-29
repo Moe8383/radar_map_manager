@@ -1,4 +1,4 @@
-import { TargetFilter } from './radar-math.js?v=1.3.26';
+import { TargetFilter } from './radar-math.js?v=1.4.0';
 export class RadarRenderer {
     constructor(math, root) {
         this.math = math;
@@ -437,10 +437,69 @@ export class RadarRenderer {
             });
         });
     }
+    isZh(state) {
+        const stored = localStorage.getItem('rmm_panel_lang');
+        if (stored === 'zh' || stored === 'en') return stored === 'zh';
+        const hassLang = (state && state.hass && state.hass.language) || '';
+        return hassLang.startsWith('zh');
+    }
+    isRadarOffline(state, rName, hass) {
+        if (!rName || rName === 'rd_default') return false;
+        if (state && state.wsTargets && state.wsTargets[rName] && state.wsTargets[rName].connected === true) {
+            return false;
+        }
+        const onlineMap = state && state.radarOnlineMap;
+        if (onlineMap && typeof onlineMap === 'object') {
+            if (typeof onlineMap[rName] === 'boolean') return !onlineMap[rName];
+            const lowerTarget = rName.toLowerCase();
+            for (const [k, v] of Object.entries(onlineMap)) {
+                if (k.toLowerCase() === lowerTarget && typeof v === 'boolean') {
+                    return !v;
+                }
+            }
+        }
+        const rawHass = (state && state.rawHass) || hass;
+        if (!rawHass || !rawHass.states) return false;
+        const states = rawHass.states;
+        const safeName = rName.toLowerCase().trim().replace(/[\s-]+/g, '_');
+        const candidates = [
+            `sensor.${safeName}_firmware_version`,
+            `sensor.${safeName}_version`,
+            `update.${safeName}_firmware_update`,
+            `update.${safeName}_firmware`,
+            `button.${safeName}_restart_radar`,
+            `sensor.${safeName}_target_count`,
+            `sensor.${safeName}_presence_target_count`,
+            `sensor.${safeName}_total_targets`,
+            `binary_sensor.${safeName}_presence`,
+            `sensor.${safeName}_target_1_x`,
+            `sensor.${safeName}_distance`
+        ];
+        const foundStates = [];
+        const seen = new Set();
+        candidates.forEach(eid => {
+            if (states[eid]) {
+                foundStates.push(states[eid]);
+                seen.add(eid);
+            }
+        });
+        const extraRe = new RegExp(`^(sensor|update|button)\\.${safeName}_(firmware|version|restart_radar|target_count)`);
+        Object.keys(states).forEach(eid => {
+            if (!seen.has(eid) && extraRe.test(eid)) {
+                foundStates.push(states[eid]);
+                seen.add(eid);
+            }
+        });
+        if (foundStates.length > 0 && foundStates.every(s => s && s.state === 'unavailable')) {
+            return true;
+        }
+        return false;
+    }
     drawPointCloud() {
         if (!this.activePointCloud || !this.activePointCloud.points || this.activePointCloud.points.length === 0) return;
         const rName = this.activePointCloud.rName;
         if (this.currentState.data && this.currentState.data[rName] && this.currentState.data[rName].paused === true) return;
+        if (this.isRadarOffline(this.currentState, rName, this.currentHass)) return;
         const points = this.activePointCloud.points;
         const cfg = this.getRadarConfig(this.currentState, rName, this.currentHass);
         const rect = this.canvas.getBoundingClientRect();
@@ -765,15 +824,8 @@ export class RadarRenderer {
         radarList.forEach(rObj => {
             const rName = rObj.name;
             const isCurrent = (rName === currentRadar);
-            let isOffline = false;
-            if (hass) {
-                const lowerRName = rName.toLowerCase();
-                const verEnt = hass.states[`sensor.${lowerRName}_version`];
-                const btnEnt = hass.states[`button.${lowerRName}_restart_radar`];
-                if ((verEnt && verEnt.state === 'unavailable') || (btnEnt && btnEnt.state === 'unavailable')) {
-                    isOffline = true;
-                }
-            }
+            const isOffline = this.isRadarOffline(state, rName, hass);
+            const offTag = this.isZh(state) ? '离线' : 'Off';
             const rData = state.data[rName] || {};
             const isPaused = (rData.paused === true);
             let isExclusive = !!(rData && (rData.capabilities || rData.device_pin || rData.radar_ip || rData.auth_passed));
@@ -786,11 +838,11 @@ export class RadarRenderer {
             let opacity = 0.4;
             let strokeColor = '#666';
             if (isCurrent) {
-                strokeColor = isPaused ? '#888888' : '#FFD700'; 
-                opacity = state.fov_edit_mode ? 0.2 : (isPaused ? 0.6 : 1.0);
+                strokeColor = isOffline ? '#dc3545' : (isPaused ? '#888888' : '#FFD700'); 
+                opacity = state.fov_edit_mode ? 0.25 : (isOffline ? 0.88 : (isPaused ? 0.6 : 1.0));
             } else if (isOffline) {
                 strokeColor = '#dc3545'; 
-                opacity = 0.6;
+                opacity = 0.75;
             } else if (isPaused) {
                 strokeColor = '#555555'; 
                 opacity = 0.45;
@@ -814,9 +866,11 @@ export class RadarRenderer {
                     cx: ox, cy: oy, r: radarR * 1.8, class: 'radar-exclusive-halo', pointerEvents: 'none'
                 }, { fill: 'none', stroke: '#FF9100', strokeWidth: Math.max(0.25, radarR * 0.3), strokeDasharray: '1.2, 0.8' }));
             }
+            const bodyBorderColor = (isCurrent && isOffline) ? '#FFD700' : 'white';
+            const bodyBorderWidth = (isCurrent && isOffline) ? Math.max(0.4, radarR * 0.45) : Math.max(0.3, radarR * 0.35);
             group.appendChild(this._create('circle', {
                 cx: ox, cy: oy, r: radarR, class: 'radar-handle-body', 'data-id': rName, 'data-radar': rName
-            }, { fill: strokeColor, stroke: 'white', strokeWidth: Math.max(0.3, radarR * 0.35), opacity: opacity, pointerEvents: ptrEvents, cursor: 'move' }));
+            }, { fill: strokeColor, stroke: bodyBorderColor, strokeWidth: bodyBorderWidth, opacity: opacity, pointerEvents: ptrEvents, cursor: 'move' }));
             if (isCurrent) {
                 const handlePos = this.calculateStandardCoord({ ...cfg, mirror_x: false, enable_correction: false }, 0, 4000);
                 const hx = handlePos.left; const hy = handlePos.top;
@@ -841,24 +895,24 @@ export class RadarRenderer {
                     }
                     pathD += ` Z`;
                 }
-                const fovFill = isExclusive ? 'rgba(255, 145, 0, 0.14)' : 'cyan';
-                const fovStroke = isExclusive ? '#FF9100' : 'cyan';
-                const handleLineStroke = isExclusive ? '#FF9100' : strokeColor;
-                const rotHandleFill = isExclusive ? '#FFB300' : 'cyan';
-                const rotTextFill = isExclusive ? '#FF9100' : 'cyan';
-                group.appendChild(this._create('path', { d: pathD }, { fill: fovFill, fillOpacity: isExclusive ? '1' : '0.15', stroke: fovStroke, strokeWidth: '0.5', strokeDasharray: '2,1', pointerEvents: 'none' }));
+                const fovFill = isOffline ? 'rgba(220, 53, 69, 0.12)' : (isExclusive ? 'rgba(255, 145, 0, 0.14)' : 'cyan');
+                const fovStroke = isOffline ? '#ff5252' : (isExclusive ? '#FF9100' : 'cyan');
+                const handleLineStroke = isOffline ? '#ff5252' : (isExclusive ? '#FF9100' : strokeColor);
+                const rotHandleFill = isOffline ? '#ff5252' : (isExclusive ? '#FFB300' : 'cyan');
+                const rotTextFill = isOffline ? '#ff6b6b' : (isExclusive ? '#FF9100' : 'cyan');
+                group.appendChild(this._create('path', { d: pathD }, { fill: fovFill, fillOpacity: (isOffline || isExclusive) ? '1' : '0.15', stroke: fovStroke, strokeWidth: '0.5', strokeDasharray: '2,1', pointerEvents: 'none' }));
                 group.appendChild(this._create('line', { x1: ox, y1: oy, x2: hx, y2: hy }, { stroke: handleLineStroke, strokeWidth: '0.8', strokeDasharray: '4,2', opacity: opacity, pointerEvents: 'none' }));
                 group.appendChild(this._create('circle', { cx: hx, cy: hy, r: rotR, class: 'radar-handle-rot', 'data-id': rName, 'data-radar': rName }, { fill: rotHandleFill, stroke: 'white', strokeWidth: Math.max(0.3, radarR * 0.35), opacity: opacity, pointerEvents: ptrEvents, cursor: 'alias' }));
                 const prefix = isExclusive ? '⭐ ' : '';
                 const txt = this._create('text', { x: hx, y: hy - rotR - 0.8 }, { fontSize: `${avatarFontSize}px`, fill: rotTextFill, textAnchor: 'middle', fontWeight: 'bold', pointerEvents: 'none', textShadow: '1px 1px 1px black', opacity: opacity });
-                txt.textContent = isPaused ? `${prefix}${Math.round(cfg.rotation)}° ⏸` : `${prefix}${Math.round(cfg.rotation)}°`;
+                txt.textContent = isOffline ? `${prefix}${Math.round(cfg.rotation)}° (${offTag})${isPaused ? ' ⏸' : ''}` : (isPaused ? `${prefix}${Math.round(cfg.rotation)}° ⏸` : `${prefix}${Math.round(cfg.rotation)}°`);
                 group.appendChild(txt);
                 group.appendChild(this._create('line', { x1: 0, y1: oy, x2: 100, y2: oy }, { stroke: 'rgba(255, 255, 0, 0.3)', strokeWidth: '0.2', pointerEvents: 'none' }));
                 group.appendChild(this._create('line', { x1: ox, y1: 0, x2: ox, y2: 100 }, { stroke: 'rgba(255, 255, 0, 0.3)', strokeWidth: '0.2', pointerEvents: 'none' }));
             } else {
                 const prefix = isExclusive ? '⭐ ' : '';
                 const name = this._create('text', { x: ox, y: oy + radarR + 1.8 }, { fontSize: `${avatarFontSize * 0.8}px`, fill: strokeColor, textAnchor: 'middle', pointerEvents: 'none', textShadow: '1px 1px 1px black', fontWeight: 'bold' });
-                name.textContent = isOffline ? `${prefix}${rName} (Off)` : (isPaused ? `${prefix}${rName} (⏸)` : `${prefix}${rName}`);
+                name.textContent = isOffline ? `${prefix}${rName} (${offTag})` : (isPaused ? `${prefix}${rName} (⏸)` : `${prefix}${rName}`);
                 group.appendChild(name);
             }
             svg.appendChild(group);
@@ -1422,7 +1476,7 @@ export class RadarRenderer {
             targetsToDraw.forEach(rObj => {
                 const rName = rObj.name;
                 const rData = (state.data && state.data[rName]) || {};
-                if (rData.paused === true) return;
+                if (rData.paused === true || this.isRadarOffline(state, rName, hass)) return;
                 const cfg = this.getRadarConfig(state, rName, hass);
                 const isSelected = (rName === state.radar);
                 if (state.directTargets && state.directTargets[rName] && state.directTargets[rName].length > 0) {
@@ -1528,7 +1582,7 @@ export class RadarRenderer {
             targetsToDraw.forEach(rObj => {
                 const rName = rObj.name;
                 const rData = (state.data && state.data[rName]) || {};
-                if (rData.paused === true) return;
+                if (rData.paused === true || this.isRadarOffline(state, rName, hass)) return;
                 const cfg = this.getRadarConfig(state, rName, hass);
                 const isSelected = (rName === state.radar);
                 if (state.directTargets && state.directTargets[rName] && state.directTargets[rName].length > 0) {
