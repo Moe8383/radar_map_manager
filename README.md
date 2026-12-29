@@ -216,7 +216,7 @@ Click `Layout` in the panel to enter radar layout mode. Targets displayed here a
 * **Radar Status & Color Indicators**:
   * 🌟 **Exclusive Radar (Online)**: Rendered in **Radiant Amber Gold** (`#FF9100`) featuring a dynamic breathing tech halo, ambient soft glow, and an automatic `⭐` star badge prefix.
   * 🔵 **Standard Radar (Online)**: Displayed in **Tech Blue** (`#03A9F4`).
-  * 🔴 **Offline Warning**: Automatically alerts in **Warning Red** (`#dc3545`) with an `(Off)` indicator when the radar goes offline. While all active radars on a map are offline (or undergoing OTA updates), corresponding zone and fall entities transition to `unavailable` rather than reporting false "Clear" states.
+  * 🔴 **Offline Warning**: Automatically detects offline radars (including across Home Assistant / MQTT restarts and for radars using hyphenated names or third-party integrations). Offline radars are highlighted in **Warning Red** (`#dc3545`) with an `(Off)` indicator on both unselected and selected map avatars, tagged as offline in the radar dropdown list, and accompanied by an offline prompt in the Layout panel. While all active radars on a map are offline (or undergoing OTA updates), corresponding zone and fall entities transition to `unavailable` rather than reporting false "Clear" states.
   * ⚫ **Manual Pause**: Displayed in **Dark Gray** (`#555555`) with a `(⏸)` symbol.
   * 🟡 **Currently Selected**: Center point glows in **Bright Gold** (`#FFD700`), and FOV cone & angle pointers sync seamlessly with the radiant amber theme.
 
