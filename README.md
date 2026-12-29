@@ -229,7 +229,6 @@ Click `Layout` in the panel to enter radar layout mode. Targets displayed here a
     * 3. Click `Ax` / `Ay` to calculate from the global map scale / aspect ratio (reference only).
   * In **3D Persp** mode (after completing the 4-point floor calibration in `Set`), per-radar `ScX` / `ScY` sliders are no longer needed and are automatically hidden. Simply drag the radar anchor onto the **wall-floor base line (kickboard)** directly beneath the radar, then rotate the handle (or drag the `Freeze` dot) to align the facing direction. Your previous 2D radar positions and scales remain completely untouched when switching between modes.
 
-![LAYOUT](gif/layout_freeze.gif)
 
 * **Mounting Mode**: Check `Ceiling` at the bottom of the panel to switch between "Side Mount" and "Ceiling Mount".
 
@@ -358,7 +357,6 @@ Click `Set` in the panel for global parameters.
 * `Backup` / `Restore`: Export or import JSON configuration files for easy backup and migration.
 * `Clear Tracks`: Clears the tracking history and target IDs on the current map.
 
-![SET](gif/set_color.gif)
 
 
 ## ❤️ Support the Project
