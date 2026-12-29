@@ -1,7 +1,7 @@
-import { RadarMath } from './radar-math.js?v=1.3.24';
-import { RadarUI } from './radar-ui.js?v=1.3.25';
-import { RadarRenderer } from './radar-renderer.js?v=1.3.24'; 
-import { RadarEditor } from './radar-editor.js?v=1.3.24';
+import { RadarMath } from './radar-math.js?v=1.3.26';
+import { RadarUI } from './radar-ui.js?v=1.3.26';
+import { RadarRenderer } from './radar-renderer.js?v=1.3.26'; 
+import { RadarEditor } from './radar-editor.js?v=1.3.26';
 const CARD_I18N = {
     "proxy_ok": { "zh": "[RMM VIP] 雷达 {0} 代理认证成功！专属高频点云已通过 HA 隧道激活。", "en": "[RMM VIP] Radar {0} proxy auth successful! Exclusive high-frequency point cloud activated via HA tunnel." },
     "proxy_fail": { "zh": "[RMM VIP] 代理中继连接失败 ({0})，已静默降级为 MQTT 模式。", "en": "[RMM VIP] Proxy relay connection failed ({0}), silently downgraded to MQTT mode." }
@@ -691,7 +691,29 @@ class RadarMapCardNative extends HTMLElement {
             onSaveLayout: async () => {
                 if(!that.state.radar) return;
                 const r = that.state.data[that.state.radar];
-                const newLayout = { ...(r.layout || {}), ...that.state.layoutChanges };
+                const globalCfg = (that.state.data && that.state.data.global_config) || {};
+                const is3dActive = !!(that.math && that.math.getMapHomography && that.math.getMapHomography(globalCfg).active);
+                const baseLayout = { ...(r.layout || {}) };
+                const changes = that.state.layoutChanges || {};
+                const newLayout = is3dActive ? { ...baseLayout } : { ...baseLayout, ...changes };
+                let newLayout3d = null;
+                if (is3dActive) {
+                    const sharedKeys = ['ceiling_mount', 'mirror_x', 'mount_height', 'radar_type', 'z_min', 'z_max'];
+                    sharedKeys.forEach(k => {
+                        if (changes[k] !== undefined) newLayout[k] = changes[k];
+                    });
+                    const base3d = (r.layout_3d && typeof r.layout_3d === 'object') ? r.layout_3d : {
+                        origin_x: baseLayout.origin_x !== undefined ? baseLayout.origin_x : 50,
+                        origin_y: baseLayout.origin_y !== undefined ? baseLayout.origin_y : 50,
+                        rotation: baseLayout.rotation !== undefined ? baseLayout.rotation : 0,
+                        gain_x: 1.0,
+                        gain_y: 1.0
+                    };
+                    newLayout3d = { ...base3d };
+                    ['origin_x', 'origin_y', 'rotation', 'gain_x', 'gain_y'].forEach(k => {
+                        if (changes[k] !== undefined) newLayout3d[k] = changes[k];
+                    });
+                }
                 if (that.state.layoutChanges.ceiling_mount !== undefined) {
                     const isCeiling = that.state.layoutChanges.ceiling_mount;
                     let safeName = that.state.radar.toLowerCase().replace(/ /g, "_").replace(/-/g, "_");
@@ -758,6 +780,9 @@ class RadarMapCardNative extends HTMLElement {
                         layout: newLayout,
                         map_group: that.state.mapGroup
                     };
+                    if (newLayout3d) {
+                        svcPayload.layout_3d = newLayout3d;
+                    }
                     if (that.state.followZonesEnabled && that.state.hasHwZoneChanges) {
                         const zonesToSave = {};
                         ['hw_detect_zones', 'hw_block_zones', 'hw_stay_zones'].forEach(zType => {

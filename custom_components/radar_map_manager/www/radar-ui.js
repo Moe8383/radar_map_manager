@@ -76,10 +76,19 @@ const UI_I18N = {
     "btn_del_zone": { zh: "删除", en: "DEL" },
     "btn_clear_all": { zh: "清空全部", en: "CLR ALL" },
     "lbl_map_scale": { zh: "全局地图比例尺", en: "Global Map Scale" },
+    "btn_proj_ortho": { zh: "2D 正交", en: "2D Ortho" },
+    "btn_proj_3d": { zh: "3D 透视", en: "3D Persp" },
+    "title_proj_ortho": { zh: "使用原有 2D 正交比例尺布局（保留所有 ScX/ScY 与位置）", en: "Use classic 2D orthogonal scale layout (preserves all ScX/ScY & positions)" },
+    "title_proj_3d": { zh: "启用 3D 地面四点透视布局（独立保存 3D 位姿，无损保留 2D 配置）", en: "Enable 3D 4-point floor perspective layout (separate 3D pose, preserves 2D config)" },
     "btn_calib_x": { zh: "标定 X 轴", en: "Calibrate X" },
     "btn_calib_y": { zh: "标定 Y 轴", en: "Calibrate Y" },
     "btn_cancel_x": { zh: "取消 X", en: "Cancel X" },
     "btn_cancel_y": { zh: "取消 Y", en: "Cancel Y" },
+    "btn_calib_3d": { zh: "标定 3D 地面 (4点)", en: "Calib 3D Floor (4-Pt)" },
+    "btn_cancel_3d": { zh: "取消标定", en: "Cancel Calib" },
+    "lbl_show_3d_grid": { zh: "编辑时显示 1m 地面网格", en: "Show 1m floor grid in edit" },
+    "scale_3d_uncalib": { zh: "未标定(暂用2D)", en: "Uncalib (2D Fallback)" },
+    "hint_layout_3d": { zh: "📐 3D 布局已激活：请将雷达锚点置于地板墙根处（2D 比例与位置已无损保留）", en: "📐 3D Layout Active: Place radar at wall-floor base (2D layout preserved)" },
     "scale_uncalib": { zh: "未标定", en: "Uncalib" },
     "lbl_opacity": { zh: "不透明度", en: "Opacity" },
     "title_opacity": { zh: "面板磨玻璃背景不透明度 (数值越低越透明，文本保持清晰)", en: "Panel Glass Background Opacity (lower = more transparent, text stays sharp)" },
@@ -331,12 +340,22 @@ export class RadarUI {
         if (btnDelZone) btnDelZone.innerText = t('btn_del_zone');
         const btnClear = this.root.getElementById('btn-clear');
         if (btnClear) btnClear.innerText = t('btn_clear_all');
-        const lblScale = this.root.querySelector('#settings-tools .scroll-area > .row:first-child label');
+        const lblScale = this.root.getElementById('lbl-global-map-scale');
         if (lblScale) lblScale.innerText = t('lbl_map_scale');
+        const btnProjOrtho = this.root.getElementById('btn-proj-ortho');
+        if (btnProjOrtho) { btnProjOrtho.innerText = t('btn_proj_ortho'); btnProjOrtho.title = t('title_proj_ortho'); }
+        const btnProj3d = this.root.getElementById('btn-proj-3d');
+        if (btnProj3d) { btnProj3d.innerText = t('btn_proj_3d'); btnProj3d.title = t('title_proj_3d'); }
         const btnCalibX = this.root.getElementById('btn-calib-map-x');
         if (btnCalibX && (!state || state.isCalibratingMap !== 'X')) btnCalibX.innerText = `📏 ${t('btn_calib_x')}`;
         const btnCalibY = this.root.getElementById('btn-calib-map-y');
         if (btnCalibY && (!state || state.isCalibratingMap !== 'Y')) btnCalibY.innerText = `📏 ${t('btn_calib_y')}`;
+        const btnCalib3d = this.root.getElementById('btn-calib-map-3d');
+        if (btnCalib3d && (!state || state.isCalibratingMap !== '3D')) btnCalib3d.innerText = `📐 ${t('btn_calib_3d')}`;
+        const lbl3dGrid = this.root.getElementById('lbl-show-3d-grid');
+        if (lbl3dGrid) lbl3dGrid.innerText = t('lbl_show_3d_grid');
+        const hint3d = this.root.getElementById('hint-layout-3d-text');
+        if (hint3d) hint3d.innerText = t('hint_layout_3d');
         const rowOpac = this.root.querySelector('#set-opacity-range')?.closest('.row');
         if (rowOpac) {
             rowOpac.title = t('title_opacity');
@@ -624,6 +643,10 @@ export class RadarUI {
             .tabs button { background: transparent; border: none; color: #9aa4b4; padding: 3px 0; border-radius: 9999px; font-size: 10px; flex: 1; font-weight: bold; cursor: pointer; transition: all 0.2s; }
             .tabs button:hover { background: rgba(255, 255, 255, 0.10); color: #e2e8f0; }
             .tabs button.active { background: #1976D2; color: white; border-radius: 9999px; }
+            .rmm-seg-toggle { display:inline-flex; align-items:center; gap:1px; padding:1px; border-radius:9999px; background:rgba(12, 15, 22, var(--rmm-surface-alpha)); border:1px solid rgba(255,255,255,0.16); flex-shrink:0; }
+            .rmm-seg-btn { height:17px !important; padding:0 6px !important; border:none !important; border-radius:9999px !important; background:transparent !important; color:#9aa4b4 !important; font-size:8.5px !important; font-weight:700 !important; cursor:pointer; line-height:17px; transition:all 0.2s; }
+            .rmm-seg-btn.active { background:#03A9F4 !important; color:#fff !important; }
+            .rmm-3d-hint { font-size:9px; line-height:1.3; padding:3px 6px; margin:2px 0; border-radius:4px; background:rgba(3, 169, 244, 0.14); border:1px solid rgba(3, 169, 244, 0.35); color:#8fd3ff; }
             .content { display: flex; flex-direction: column; gap: 3px; }
             .hidden { display: none !important; }
             .row { display: flex; align-items: center; gap: 3px; margin-bottom: 2px; width: 100%; box-sizing: border-box; }
@@ -747,7 +770,7 @@ export class RadarUI {
                                     <label style="width:10px">Y</label><input type="number" id="layout-y" step="1">
                                     <label style="width:20px">Rot</label><input type="number" id="layout-rot" step="1">
                                 </div>
-                                <div class="row">
+                                <div class="row" id="row-layout-sx">
                                     <label style="width:28px; white-space:nowrap;">ScX</label>
                                     <div class="slider-row">
                                         <button class="stepper" id="btn-sx-minus">-</button>
@@ -756,7 +779,7 @@ export class RadarUI {
                                         <button class="calc-btn" id="btn-calc-ax" title="Calc X from Y">Ax</button>
                                     </div>
                                 </div>
-                                <div class="row">
+                                <div class="row" id="row-layout-sy">
                                     <label style="width:28px; white-space:nowrap;">ScY</label>
                                     <div class="slider-row">
                                         <button class="stepper" id="btn-sy-minus">-</button>
@@ -764,6 +787,9 @@ export class RadarUI {
                                         <button class="stepper" id="btn-sy-plus">+</button>
                                         <button class="calc-btn" id="btn-calc-ay" title="Calc Y from X">Ay</button>
                                     </div>
+                                </div>
+                                <div id="row-layout-3d-hint" class="rmm-3d-hint" style="display:none;">
+                                    <span id="hint-layout-3d-text">${t('hint_layout_3d')}</span>
                                 </div>
                                 <div class="row" style="justify-content: space-between; align-items: center; gap: 3px;">
                                     <div style="display:flex; align-items: center; gap:3px; flex-shrink: 0;">
@@ -848,16 +874,34 @@ export class RadarUI {
                     </div>
                     <div id="settings-tools" class="content hidden">
                         <div class="scroll-area" style="display:flex; flex-direction:column; gap:3px; margin-top:5px;">
-                        <!-- ✨ [新增/修改]: 双轨全局标尺 UI (已移至参数面板最顶端) -->
-                        <div class="row" style="flex-direction: column; align-items: stretch; gap: 2px;">
-                            <label style="text-align:left; color:#1976D2; font-weight:bold;">Global Map Scale</label>
-                            <div style="display:flex; gap: 4px; align-items:center;">
-                                <button id="btn-calib-map-x" style="flex:1; padding: 2px 6px; height:20px; font-size:9px; border-radius:9999px;">📏 Calibrate X</button>
-                                <span id="val-scale-x" style="width:70px; text-align:right; font-size:9px; color:#aaa;">X: Uncalib</span>
+                        <!-- ✨ [新增/修改]: 双轨全局标尺 + 3D 地面四点透视无损切换 UI -->
+                        <div class="row" style="flex-direction: column; align-items: stretch; gap: 3px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                                <label id="lbl-global-map-scale" style="text-align:left; color:#1976D2; font-weight:bold;">Global Map Scale</label>
+                                <div class="rmm-seg-toggle">
+                                    <button type="button" id="btn-proj-ortho" class="rmm-seg-btn active" title="${t('title_proj_ortho')}">${t('btn_proj_ortho')}</button>
+                                    <button type="button" id="btn-proj-3d" class="rmm-seg-btn" title="${t('title_proj_3d')}">${t('btn_proj_3d')}</button>
+                                </div>
                             </div>
-                            <div style="display:flex; gap: 4px; align-items:center;">
-                                <button id="btn-calib-map-y" style="flex:1; padding: 2px 6px; height:20px; font-size:9px; border-radius:9999px;">📏 Calibrate Y</button>
-                                <span id="val-scale-y" style="width:70px; text-align:right; font-size:9px; color:#aaa;">Y: Uncalib</span>
+                            <div id="box-calib-2d" style="display:flex; flex-direction:column; gap:2px;">
+                                <div style="display:flex; gap: 4px; align-items:center;">
+                                    <button id="btn-calib-map-x" style="flex:1; padding: 2px 6px; height:20px; font-size:9px; border-radius:9999px;">📏 Calibrate X</button>
+                                    <span id="val-scale-x" style="width:70px; text-align:right; font-size:9px; color:#aaa;">X: Uncalib</span>
+                                </div>
+                                <div style="display:flex; gap: 4px; align-items:center;">
+                                    <button id="btn-calib-map-y" style="flex:1; padding: 2px 6px; height:20px; font-size:9px; border-radius:9999px;">📏 Calibrate Y</button>
+                                    <span id="val-scale-y" style="width:70px; text-align:right; font-size:9px; color:#aaa;">Y: Uncalib</span>
+                                </div>
+                            </div>
+                            <div id="box-calib-3d" style="display:none; flex-direction:column; gap:3px;">
+                                <div style="display:flex; gap: 4px; align-items:center;">
+                                    <button type="button" id="btn-calib-map-3d" style="flex:1; padding: 2px 6px; height:20px; font-size:9px; border-radius:9999px;">📐 ${t('btn_calib_3d')}</button>
+                                    <span id="val-scale-3d" style="width:78px; text-align:right; font-size:9px; color:#aaa; white-space:nowrap;">${t('scale_3d_uncalib')}</span>
+                                </div>
+                                <label class="chk-label" style="height:18px; justify-content:flex-start; padding:0 6px; gap:4px; align-self:flex-start;">
+                                    <input type="checkbox" id="chk-show-3d-grid" style="width:11px; height:11px; margin:0; cursor:pointer;" checked>
+                                    <span id="lbl-show-3d-grid" style="font-size:9px;">${t('lbl_show_3d_grid')}</span>
+                                </label>
                             </div>
                         </div>
                         <div class="separator" style="margin: 2px 0;"></div>
@@ -1138,6 +1182,7 @@ export class RadarUI {
         }
         const btnCalibX = this.root.getElementById('btn-calib-map-x');
         const btnCalibY = this.root.getElementById('btn-calib-map-y');
+        const btnCalib3d = this.root.getElementById('btn-calib-map-3d');
         if (btnCalibX) {
             btnCalibX.innerText = state.isCalibratingMap === 'X' ? `❌ ${this.t('btn_cancel_x', state)}` : `📏 ${this.t('btn_calib_x', state)}`;
             btnCalibX.className = state.isCalibratingMap === 'X' ? "danger" : "";
@@ -1146,6 +1191,11 @@ export class RadarUI {
             btnCalibY.innerText = state.isCalibratingMap === 'Y' ? `❌ ${this.t('btn_cancel_y', state)}` : `📏 ${this.t('btn_calib_y', state)}`;
             btnCalibY.className = state.isCalibratingMap === 'Y' ? "danger" : "";
         }
+        if (btnCalib3d) {
+            btnCalib3d.innerText = state.isCalibratingMap === '3D' ? `❌ ${this.t('btn_cancel_3d', state)}` : `📐 ${this.t('btn_calib_3d', state)}`;
+            btnCalib3d.className = state.isCalibratingMap === '3D' ? "danger" : "";
+        }
+        this.updateProjectionModeUI(state);
         const rowFallEl = this.root.getElementById('row-fall-alert');
         if (rowFallEl) {
             let has3D = false;
@@ -1750,6 +1800,7 @@ export class RadarUI {
                 saveConfigBypass('enable_verify_rule', e.target.checked);
             };
         }
+        this.updateProjectionModeUI(state);
         const elScaleX = this.root.getElementById('val-scale-x');
         const elScaleY = this.root.getElementById('val-scale-y');
         const hasX = conf.map_scale_x !== undefined;
@@ -1811,13 +1862,54 @@ export class RadarUI {
             };
         }
     }
+    updateProjectionModeUI(state) {
+        const conf = (state && state.data && state.data.global_config) || {};
+        const is3dSelected = (conf.projection_mode === 'perspective_3d');
+        const btnOrtho = this.root.getElementById('btn-proj-ortho');
+        const btn3d = this.root.getElementById('btn-proj-3d');
+        const box2d = this.root.getElementById('box-calib-2d');
+        const box3d = this.root.getElementById('box-calib-3d');
+        const val3d = this.root.getElementById('val-scale-3d');
+        const chkGrid = this.root.getElementById('chk-show-3d-grid');
+        if (btnOrtho) btnOrtho.classList.toggle('active', !is3dSelected);
+        if (btn3d) btn3d.classList.toggle('active', is3dSelected);
+        if (box2d) box2d.style.display = is3dSelected ? 'none' : 'flex';
+        if (box3d) box3d.style.display = is3dSelected ? 'flex' : 'none';
+        if (chkGrid && this.root.activeElement !== chkGrid) {
+            chkGrid.checked = (conf.show_3d_grid !== false);
+        }
+        if (val3d) {
+            const math = this.root.host && this.root.host.math;
+            const hom = math && math.getMapHomography ? math.getMapHomography(conf) : { active: false };
+            if (hom.active) {
+                val3d.innerText = `${Number(hom.width_m).toFixed(1)}m × ${Number(hom.length_m).toFixed(1)}m`;
+                val3d.style.color = '#8fd3ff';
+            } else {
+                val3d.innerText = this.t('scale_3d_uncalib', state);
+                val3d.style.color = '#FF9800';
+            }
+        }
+    }
     updateLayoutInputs(state, hass) {
         if (!state.radar) return;
         const rName = state.radar;
+        const globalConfig = (state.data && state.data.global_config) || {};
+        const math = this.root.host && this.root.host.math;
+        const is3dActive = !!(math && math.getMapHomography && math.getMapHomography(globalConfig).active);
+        const rowSx = this.root.getElementById('row-layout-sx');
+        const rowSy = this.root.getElementById('row-layout-sy');
+        const row3dHint = this.root.getElementById('row-layout-3d-hint');
+        if (rowSx) rowSx.style.display = is3dActive ? 'none' : 'flex';
+        if (rowSy) rowSy.style.display = is3dActive ? 'none' : 'flex';
+        if (row3dHint) row3dHint.style.display = is3dActive ? 'block' : 'none';
         const getVal = (key) => {
             if (state.layoutChanges && state.layoutChanges[key] !== undefined) return state.layoutChanges[key];
             const radarData = (state.data && state.data[rName]) || {};
             const layout = radarData.layout || {};
+            const layout3d = radarData.layout_3d || {};
+            if (is3dActive && (key === 'origin_x' || key === 'origin_y' || key === 'rotation')) {
+                if (layout3d[key] !== undefined) return layout3d[key];
+            }
             if (layout[key] !== undefined) return layout[key];
             if (key === 'mount_height') return 1.5;
             if (key.startsWith('scale')) return 5;

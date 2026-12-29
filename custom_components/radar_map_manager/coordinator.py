@@ -159,19 +159,41 @@ class RadarCoordinator:
         if zone_type in ["include_zones", "exclude_zones", "entrance_zones", "stationary_zones"]:
             self.data["maps"][target_map]["zones"][zone_type] = points
             await self.async_save()
-    async def async_update_layout(self, radar_name, layout, map_group=None, zones=None):
+    async def async_update_layout(self, radar_name, layout, map_group=None, zones=None, layout_3d=None):
         if radar_name in self.data["radars"]:
-            current = self.data["radars"][radar_name].get("layout", {})
-            current.update(layout)
-            self.data["radars"][radar_name]["layout"] = current
+            radar_entry = self.data["radars"][radar_name]
+            current = radar_entry.get("layout", {})
+            if isinstance(layout_3d, dict):
+                shared_keys = ("ceiling_mount", "mirror_x", "mount_height", "radar_type", "z_min", "z_max")
+                if isinstance(layout, dict):
+                    for k in shared_keys:
+                        if k in layout:
+                            current[k] = layout[k]
+                radar_entry["layout"] = current
+                cur_3d = radar_entry.get("layout_3d")
+                if not isinstance(cur_3d, dict):
+                    cur_3d = {
+                        "origin_x": float(current.get("origin_x", 50.0)),
+                        "origin_y": float(current.get("origin_y", 50.0)),
+                        "rotation": float(current.get("rotation", 0.0)),
+                        "gain_x": 1.0,
+                        "gain_y": 1.0,
+                    }
+                for k in ("origin_x", "origin_y", "rotation", "gain_x", "gain_y"):
+                    if k in layout_3d:
+                        cur_3d[k] = layout_3d[k]
+                radar_entry["layout_3d"] = cur_3d
+            else:
+                current.update(layout)
+                radar_entry["layout"] = current
             if map_group:
-                self.data["radars"][radar_name]["map_group"] = map_group
+                radar_entry["map_group"] = map_group
                 if map_group not in self.data["maps"]:
                     self.data["maps"][map_group] = {"zones": {"include_zones": [], "exclude_zones": []}}
             if zones and isinstance(zones, dict):
                 for z_type, z_pts in zones.items():
                     if z_type in ["hw_detect_zones", "hw_block_zones", "hw_stay_zones", "monitor_zones"]:
-                        self.data["radars"][radar_name][z_type] = z_pts
+                        radar_entry[z_type] = z_pts
             await self.async_save()
     async def async_update_map_config(self, map_group, config_data):
         if map_group not in self.data["maps"]:

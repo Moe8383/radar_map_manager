@@ -52,6 +52,34 @@ const EDITOR_I18N = {
         "zh": "请输入这条线段的真实物理长度（米）：\n例如: 4.5",
         "en": "Enter the real physical length of this line (Meters):\nFor example: 4.5"
     },
+    "calib_3d_title": {
+        "zh": "📐 3D 地面矩形标定",
+        "en": "📐 3D Floor Rectangle Calibration"
+    },
+    "calib_3d_desc": {
+        "zh": "请确认画布上高亮的两条地板墙根边长（单位：米），系统将自动计算整张图的地面透视比例：",
+        "en": "Enter the real-world lengths (meters) of the two highlighted floor-base edges:"
+    },
+    "calib_3d_edge_a": {
+        "zh": "青色边 A 长度（米）",
+        "en": "Cyan Edge A Length (m)"
+    },
+    "calib_3d_edge_b": {
+        "zh": "橙色边 B 长度（米）",
+        "en": "Orange Edge B Length (m)"
+    },
+    "calib_3d_invalid_quad": {
+        "zh": "⚠️ 所选 4 个角点无效（存在共线、交叉或面积过小），请重新依次点选地板矩形的 4 个墙根角点。",
+        "en": "⚠️ Invalid 4 corners (collinear, self-intersecting, or too small). Please click 4 corners of a floor rectangle again."
+    },
+    "calib_3d_invalid_size": {
+        "zh": "⚠️ 请输入大于 0.05 的有效物理边长（米）。",
+        "en": "⚠️ Please enter valid physical lengths greater than 0.05 m."
+    },
+    "calib_3d_saved": {
+        "zh": "✅ 3D 地面标定已保存！已在编辑态开启 1m 透视网格供您核对全屋墙根。",
+        "en": "✅ 3D floor calibration saved! A 1m perspective grid is shown in edit mode for verification."
+    },
     "auto_block_prompt": {
         "zh": "🪄 确定要启动【自动识别排除区】吗？\n\n1. 系统将开启 15 秒环境噪点深度扫描\n2. 扫描期间请离开雷达探测区域并保持环境无人移动\n3. 扫描结束后将自动识别固定微动噪点（如风扇、绿植）并生成排除区矩形",
         "en": "🪄 Start [Auto Learn Block Zones]?\n\n1. System will scan stationary environment for 15 seconds\n2. Please stay clear of the detection area during scanning\n3. Upon completion, static noise sources (fans, plants) will be auto-converted into block zones"
@@ -234,6 +262,74 @@ export class RadarEditor {
             this.ui.updateStatus(state, config);
             this.renderer.draw(state, config, state.hass); 
         });
+        const switchProjectionMode = (targetMode) => {
+            const conf = (state.data && state.data.global_config) || {};
+            if ((conf.projection_mode || 'ortho') === targetMode) return;
+            const applySwitch = () => {
+                exitAddMode();
+                state.points = [];
+                state.layoutChanges = {};
+                state.hasUnsavedChanges = false;
+                if (!state.data.global_config) state.data.global_config = {};
+                state.data.global_config.projection_mode = targetMode;
+                if (this.host && this.host.fullRawData) {
+                    const mg = state.mapGroup || 'default';
+                    if (!this.host.fullRawData.maps) this.host.fullRawData.maps = {};
+                    if (!this.host.fullRawData.maps[mg]) this.host.fullRawData.maps[mg] = {};
+                    if (!this.host.fullRawData.maps[mg].config) this.host.fullRawData.maps[mg].config = {};
+                    this.host.fullRawData.maps[mg].config.projection_mode = targetMode;
+                }
+                this.ui.updateProjectionModeUI(state);
+                this.ui.updateLayoutInputs(state, state.hass);
+                this.ui.updateStatus(state, config);
+                this.renderer.draw(state, config, state.hass);
+                if (state.hass) {
+                    state.hass.callService('radar_map_manager', 'update_map_config', {
+                        map_group: state.mapGroup || 'default',
+                        projection_mode: targetMode
+                    }).catch(err => alert(this.t("ha_reject") + JSON.stringify(err)));
+                }
+            };
+            this._checkUnsaved(state, callbacks, applySwitch);
+        };
+        bindClick('btn-proj-ortho', () => switchProjectionMode('ortho'));
+        bindClick('btn-proj-3d', () => switchProjectionMode('perspective_3d'));
+        bindClick('btn-calib-map-3d', () => {
+            if (state.isCalibratingMap === '3D') {
+                exitAddMode();
+                state.points = [];
+            } else {
+                exitAddMode();
+                state.isCalibratingMap = '3D';
+                state.points = [];
+                state.isAddingNew = true;
+                this.isAddingNew = true;
+            }
+            this.ui.updateStatus(state, config);
+            this.renderer.draw(state, config, state.hass);
+        });
+        const chk3dGrid = this.root.getElementById('chk-show-3d-grid');
+        if (chk3dGrid) {
+            chk3dGrid.onchange = (e) => {
+                const showGrid = !!e.target.checked;
+                if (!state.data.global_config) state.data.global_config = {};
+                state.data.global_config.show_3d_grid = showGrid;
+                if (this.host && this.host.fullRawData) {
+                    const mg = state.mapGroup || 'default';
+                    if (!this.host.fullRawData.maps) this.host.fullRawData.maps = {};
+                    if (!this.host.fullRawData.maps[mg]) this.host.fullRawData.maps[mg] = {};
+                    if (!this.host.fullRawData.maps[mg].config) this.host.fullRawData.maps[mg].config = {};
+                    this.host.fullRawData.maps[mg].config.show_3d_grid = showGrid;
+                }
+                this.renderer.draw(state, config, state.hass);
+                if (state.hass) {
+                    state.hass.callService('radar_map_manager', 'update_map_config', {
+                        map_group: state.mapGroup || 'default',
+                        show_3d_grid: showGrid
+                    }).catch(() => {});
+                }
+            };
+        }
         bindClick('btn-min-panel', () => {
             if (panel) {
                 panel.classList.toggle('collapsed');
@@ -1371,9 +1467,15 @@ export class RadarEditor {
             }
         }
         if (!isDirty && state.editMode === 'layout' && state.radar && state.layoutChanges) {
-            const currentLayout = (state.data[state.radar] && state.data[state.radar].layout) || {};
+            const globalCfg = (state.data && state.data.global_config) || {};
+            const is3dActive = !!(this.math && this.math.getMapHomography && this.math.getMapHomography(globalCfg).active);
+            const radarData = state.data[state.radar] || {};
+            const currentLayout = radarData.layout || {};
+            const currentLayout3d = radarData.layout_3d || {};
             for (const [key, val] of Object.entries(state.layoutChanges)) {
-                let original = currentLayout[key];
+                let original = (is3dActive && (key === 'origin_x' || key === 'origin_y' || key === 'rotation') && currentLayout3d[key] !== undefined)
+                    ? currentLayout3d[key]
+                    : currentLayout[key];
                 if (original === undefined) {
                     if (key.startsWith('scale')) original = 5;
                     else if (key === 'origin_x' || key === 'origin_y') original = 50;
@@ -1446,7 +1548,16 @@ export class RadarEditor {
                 }
                 else if (state.dragState.type === 'radar_rotate') {
                     const cfg = this.renderer.getRadarConfig(state, state.dragState.radar, state.hass);
-                    const dx = mx - cfg.origin_x; const dy = my - cfg.origin_y;
+                    let dx = mx - cfg.origin_x;
+                    let dy = my - cfg.origin_y;
+                    if (cfg.homography && cfg.homography.active) {
+                        const oW = this.math.applyHomography(cfg.homography.H_inv, cfg.origin_x, cfg.origin_y);
+                        const mW = this.math.applyHomography(cfg.homography.H_inv, mx, my);
+                        if (oW && mW) {
+                            dx = mW[0] - oW[0];
+                            dy = mW[1] - oW[1];
+                        }
+                    }
                     let angleDeg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
                     if (angleDeg < 0) angleDeg += 360; if (angleDeg >= 360) angleDeg -= 360;
                     const snap = 45; const thr = 5;
@@ -1587,6 +1698,109 @@ export class RadarEditor {
             const mx = parseFloat((((e.clientX - rect.left) / rect.width) * 100).toFixed(2)); 
             const my = parseFloat((((e.clientY - rect.top) / rect.height) * 100).toFixed(2));
             if (this.isAddingNew || state.isAddingNew) {
+                if (state.isCalibratingMap === '3D') {
+                    state.points.push([mx, my]);
+                    if (state.points.length === 4) {
+                        const ordered = this.math.orderQuadClockwise(state.points);
+                        if (!ordered) {
+                            alert(this.t("calib_3d_invalid_quad"));
+                            state.points = [];
+                            this.renderer.draw(state, config, state.hass);
+                            this.ui.updateStatus(state, config);
+                            return;
+                        }
+                        state.points = ordered.map(p => [parseFloat(p[0].toFixed(2)), parseFloat(p[1].toFixed(2))]);
+                        this.renderer.draw(state, config, state.hass);
+                        const curCalib = (state.data && state.data.global_config && state.data.global_config.calib_3d) || {};
+                        const defW = curCalib.width_m || '';
+                        const defL = curCalib.length_m || '';
+                        const overlay = document.createElement('div');
+                        overlay.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.35);z-index:9999;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,sans-serif;";
+                        overlay.innerHTML = `
+                            <div style="background:var(--card-background-color, #fff);color:var(--primary-text-color, #333);padding:20px;border-radius:12px;border:1px solid var(--divider-color, rgba(128,128,128,0.25));box-shadow:0 8px 30px rgba(0,0,0,0.35);width:320px;max-width:92%;">
+                                <h3 style="margin:0 0 8px 0;color:var(--primary-color, #03a9f4);font-size:16px;">${this.t("calib_3d_title")}</h3>
+                                <p style="font-size:12px;color:var(--secondary-text-color, #666);margin:0 0 14px 0;line-height:1.45;">${this.t("calib_3d_desc")}</p>
+                                <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:bold;margin-bottom:4px;">
+                                    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#00E5FF;border:1px solid #111;"></span>
+                                    ${this.t("calib_3d_edge_a")}
+                                </label>
+                                <input type="number" id="rmm-calib-3d-w" step="0.05" min="0.1" value="${defW}" placeholder="e.g. 3.8" style="width:100%;box-sizing:border-box;padding:9px;border:2px solid #00E5FF;border-radius:6px;font-size:14px;margin-bottom:12px;outline:none;background:var(--secondary-background-color, #fafafa);color:var(--primary-text-color, #333);">
+                                <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:bold;margin-bottom:4px;">
+                                    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#FF9800;border:1px solid #111;"></span>
+                                    ${this.t("calib_3d_edge_b")}
+                                </label>
+                                <input type="number" id="rmm-calib-3d-l" step="0.05" min="0.1" value="${defL}" placeholder="e.g. 4.5" style="width:100%;box-sizing:border-box;padding:9px;border:2px solid #FF9800;border-radius:6px;font-size:14px;margin-bottom:16px;outline:none;background:var(--secondary-background-color, #fafafa);color:var(--primary-text-color, #333);">
+                                <div style="display:flex;gap:10px;">
+                                    <button id="rmm-3d-cancel" style="flex:1;padding:10px;border:1px solid var(--divider-color, #ccc);background:transparent;color:var(--primary-text-color, #333);border-radius:9999px;font-weight:bold;cursor:pointer;">${this.t("modal_btn_cancel")}</button>
+                                    <button id="rmm-3d-ok" style="flex:1;padding:10px;border:none;background:var(--primary-color, #03a9f4);color:#fff;border-radius:9999px;font-weight:bold;cursor:pointer;">${this.t("modal_btn_confirm")}</button>
+                                </div>
+                            </div>
+                        `;
+                        document.body.appendChild(overlay);
+                        const inpW = overlay.querySelector('#rmm-calib-3d-w');
+                        const inpL = overlay.querySelector('#rmm-calib-3d-l');
+                        if (inpW) inpW.focus();
+                        const finish3d = (confirmed) => {
+                            if (confirmed) {
+                                const wVal = parseFloat(inpW.value);
+                                const lVal = parseFloat(inpL.value);
+                                if (isNaN(wVal) || isNaN(lVal) || wVal <= 0.05 || lVal <= 0.05) {
+                                    alert(this.t("calib_3d_invalid_size"));
+                                    return;
+                                }
+                                const quadCopy = state.points.map(p => [p[0], p[1]]);
+                                const solved = this.math.computeHomographyFromRect(quadCopy, wVal, lVal);
+                                if (!solved) {
+                                    alert(this.t("calib_3d_invalid_quad"));
+                                    overlay.remove();
+                                    state.isCalibratingMap = null; state.isAddingNew = false; this.isAddingNew = false; state.points = [];
+                                    this.renderer.draw(state, config, state.hass);
+                                    this.ui.updateStatus(state, config);
+                                    return;
+                                }
+                                const calib3d = { quad: solved.quad, width_m: wVal, length_m: lVal };
+                                if (!state.data.global_config) state.data.global_config = {};
+                                state.data.global_config.projection_mode = 'perspective_3d';
+                                state.data.global_config.calib_3d = calib3d;
+                                if (state.data.global_config.show_3d_grid === undefined) state.data.global_config.show_3d_grid = true;
+                                if (this.host && this.host.fullRawData) {
+                                    const mg = state.mapGroup || 'default';
+                                    if (!this.host.fullRawData.maps) this.host.fullRawData.maps = {};
+                                    if (!this.host.fullRawData.maps[mg]) this.host.fullRawData.maps[mg] = {};
+                                    if (!this.host.fullRawData.maps[mg].config) this.host.fullRawData.maps[mg].config = {};
+                                    this.host.fullRawData.maps[mg].config.projection_mode = 'perspective_3d';
+                                    this.host.fullRawData.maps[mg].config.calib_3d = calib3d;
+                                    this.host.fullRawData.maps[mg].config.show_3d_grid = state.data.global_config.show_3d_grid;
+                                }
+                                if (state.hass) {
+                                    state.hass.callService('radar_map_manager', 'update_map_config', {
+                                        map_group: state.mapGroup || 'default',
+                                        projection_mode: 'perspective_3d',
+                                        calib_3d: calib3d,
+                                        show_3d_grid: state.data.global_config.show_3d_grid
+                                    }).then(() => {
+                                        alert(this.t("calib_3d_saved"));
+                                    }).catch(err => alert(this.t("ha_reject") + JSON.stringify(err)));
+                                }
+                            }
+                            overlay.remove();
+                            state.isCalibratingMap = null; state.isAddingNew = false; this.isAddingNew = false;
+                            state.points = [];
+                            this.ui.updateProjectionModeUI(state);
+                            this.ui.updateLayoutInputs(state, state.hass);
+                            this.renderer.draw(state, config, state.hass);
+                            this.ui.updateStatus(state, config);
+                        };
+                        overlay.querySelector('#rmm-3d-cancel').onclick = () => finish3d(false);
+                        overlay.querySelector('#rmm-3d-ok').onclick = () => finish3d(true);
+                        const onKey = (ev) => { if (ev.key === 'Enter') finish3d(true); if (ev.key === 'Escape') finish3d(false); };
+                        if (inpW) inpW.onkeydown = onKey;
+                        if (inpL) inpL.onkeydown = onKey;
+                    }
+                    this.renderer.draw(state, config, state.hass);
+                    this.ui.updateStatus(state, config);
+                    return;
+                }
                 if (state.isCalibratingMap) {
                     if (state.points.length === 0) {
                         state.points.push([mx, my]);
@@ -1849,39 +2063,76 @@ export class RadarEditor {
                     my = parseFloat((((e.clientY - rect.top) / rect.height) * 100).toFixed(2));
                 }
                 if (state.dragState.type === 'calib_target' && state.calibration.raw) {
-                    let rx_m = state.calibration.raw.x / 1000.0;
-                    let ry_m = state.calibration.raw.y / 1000.0;
+                    let rx_raw = state.calibration.raw.x;
+                    let ry_raw = state.calibration.raw.y;
                     const cfg = this.renderer.getRadarConfig(state, state.radar, state.hass);
-                    if (cfg.mirror_x) rx_m = -rx_m;
-                    const dx = mx - cfg.origin_x;
-                    const dy = my - cfg.origin_y;
-                    const rad = (cfg.rotation - 90) * Math.PI / 180.0;
-                    const yVecX = Math.cos(rad);
-                    const yVecY = Math.sin(rad);
-                    const xVecX = Math.cos(rad + Math.PI / 2);
-                    const xVecY = Math.sin(rad + Math.PI / 2);
-                    const projX = dx * xVecX + dy * xVecY;
-                    const projY = dx * yVecX + dy * yVecY;
-                    let newSx = cfg.scale_x;
-                    let newSy = cfg.scale_y;
-                    if (Math.abs(rx_m) > 0.1) newSx = Math.abs(projX / rx_m);
-                    if (Math.abs(ry_m) > 0.1) newSy = Math.abs(projY / ry_m);
-                    newSx = parseFloat(newSx.toFixed(2));
-                    newSy = parseFloat(newSy.toFixed(2));
-                    if (this._transformFollowZonesByLayout && state.followZonesEnabled) {
-                        this._transformFollowZonesByLayout(state, { scale_x: newSx, scale_y: newSy });
-                    } else if (this._transformFollowZonesByParam && state.followZonesEnabled) {
-                        this._transformFollowZonesByParam(state, 'scale_x', newSx);
-                        this._transformFollowZonesByParam(state, 'scale_y', newSy);
+                    if (cfg.homography && cfg.homography.active) {
+                        let xVal = rx_raw;
+                        let yVal = ry_raw;
+                        if ((cfg.radar_type || 1) === 1 && !cfg.ceiling_mount && yVal > 0) {
+                            const hDiff = Math.abs((parseFloat(cfg.mount_height) || 2.5) - (parseFloat(cfg.target_height) || 1.2));
+                            const slant = Math.hypot(xVal / 1000.0, yVal / 1000.0);
+                            if (slant > hDiff) {
+                                const scaleK = Math.sqrt(slant * slant - hDiff * hDiff) / slant;
+                                xVal *= scaleK; yVal *= scaleK;
+                            } else {
+                                xVal = 0; yVal = 0;
+                            }
+                        }
+                        let curXm = xVal / 1000.0;
+                        const ym = yVal / 1000.0;
+                        if (cfg.mirror_x) curXm = -curXm;
+                        const oW = this.math.applyHomography(cfg.homography.H_inv, cfg.origin_x, cfg.origin_y);
+                        const tW = this.math.applyHomography(cfg.homography.H_inv, mx, my);
+                        if (oW && tW) {
+                            const dW = Math.hypot(tW[0] - oW[0], tW[1] - oW[1]);
+                            const dL = Math.hypot(curXm, ym);
+                            if (dW > 0.15 && dL > 0.15) {
+                                const worldAngle = Math.atan2(tW[1] - oW[1], tW[0] - oW[0]) * 180.0 / Math.PI + 90.0;
+                                const localBearing = Math.atan2(curXm, ym) * 180.0 / Math.PI;
+                                const newRot = Math.round((((worldAngle - localBearing) % 360) + 360) % 360);
+                                if (this._transformFollowZonesByLayout && state.followZonesEnabled) {
+                                    this._transformFollowZonesByLayout(state, { rotation: newRot });
+                                }
+                                if (callbacks.onLayoutParamChange) callbacks.onLayoutParamChange('rotation', newRot);
+                                const elRot = this.root.getElementById('layout-rot');
+                                if (elRot) elRot.value = newRot;
+                            }
+                        }
+                    } else {
+                        let rx_m = rx_raw / 1000.0;
+                        let ry_m = ry_raw / 1000.0;
+                        if (cfg.mirror_x) rx_m = -rx_m;
+                        const dx = mx - cfg.origin_x;
+                        const dy = my - cfg.origin_y;
+                        const rad = (cfg.rotation - 90) * Math.PI / 180.0;
+                        const yVecX = Math.cos(rad);
+                        const yVecY = Math.sin(rad);
+                        const xVecX = Math.cos(rad + Math.PI / 2);
+                        const xVecY = Math.sin(rad + Math.PI / 2);
+                        const projX = dx * xVecX + dy * xVecY;
+                        const projY = dx * yVecX + dy * yVecY;
+                        let newSx = cfg.scale_x;
+                        let newSy = cfg.scale_y;
+                        if (Math.abs(rx_m) > 0.1) newSx = Math.abs(projX / rx_m);
+                        if (Math.abs(ry_m) > 0.1) newSy = Math.abs(projY / ry_m);
+                        newSx = parseFloat(newSx.toFixed(2));
+                        newSy = parseFloat(newSy.toFixed(2));
+                        if (this._transformFollowZonesByLayout && state.followZonesEnabled) {
+                            this._transformFollowZonesByLayout(state, { scale_x: newSx, scale_y: newSy });
+                        } else if (this._transformFollowZonesByParam && state.followZonesEnabled) {
+                            this._transformFollowZonesByParam(state, 'scale_x', newSx);
+                            this._transformFollowZonesByParam(state, 'scale_y', newSy);
+                        }
+                        if (callbacks.onLayoutParamChange) {
+                            callbacks.onLayoutParamChange('scale_x', newSx);
+                            callbacks.onLayoutParamChange('scale_y', newSy);
+                        }
+                        const elSx = this.root.getElementById('layout-sx');
+                        const elSy = this.root.getElementById('layout-sy');
+                        if (elSx) elSx.value = newSx;
+                        if (elSy) elSy.value = newSy;
                     }
-                    if (callbacks.onLayoutParamChange) {
-                        callbacks.onLayoutParamChange('scale_x', newSx);
-                        callbacks.onLayoutParamChange('scale_y', newSy);
-                    }
-                    const elSx = this.root.getElementById('layout-sx');
-                    const elSy = this.root.getElementById('layout-sy');
-                    if (elSx) elSx.value = newSx;
-                    if (elSy) elSy.value = newSy;
                 }
                 if (state.dragState.hasMoved) {
                     if (state.dragState.startSnapshot) { 

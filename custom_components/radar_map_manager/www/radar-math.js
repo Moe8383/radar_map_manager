@@ -1,5 +1,173 @@
 export class RadarMath {
-    constructor() {}
+    constructor() {
+        this._homographyCache = new Map();
+    }
+    orderQuadClockwise(points) {
+        if (!Array.isArray(points) || points.length !== 4) return null;
+        const pts = [];
+        for (let i = 0; i < 4; i++) {
+            const p = points[i];
+            if (!Array.isArray(p) || p.length < 2) return null;
+            const u = parseFloat(p[0]);
+            const v = parseFloat(p[1]);
+            if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+            pts.push([u, v]);
+        }
+        const cu = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) / 4.0;
+        const cv = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) / 4.0;
+        pts.sort((a, b) => Math.atan2(a[1] - cv, a[0] - cu) - Math.atan2(b[1] - cv, b[0] - cu));
+        let area2 = 0.0;
+        for (let i = 0; i < 4; i++) {
+            const p0 = pts[i];
+            const p1 = pts[(i + 1) % 4];
+            const p2 = pts[(i + 2) % 4];
+            const e1u = p1[0] - p0[0];
+            const e1v = p1[1] - p0[1];
+            const e2u = p2[0] - p1[0];
+            const e2v = p2[1] - p1[1];
+            const cross = e1u * e2v - e1v * e2u;
+            if (cross <= 1e-2) return null;
+            area2 += p0[0] * p1[1] - p1[0] * p0[1];
+        }
+        if (Math.abs(area2) * 0.5 <= 1.0) return null;
+        let idx0 = 0;
+        for (let i = 1; i < 4; i++) {
+            const sI = pts[i][0] + pts[i][1];
+            const s0 = pts[idx0][0] + pts[idx0][1];
+            if (sI < s0 - 1e-6 || (Math.abs(sI - s0) <= 1e-6 && pts[i][1] < pts[idx0][1])) {
+                idx0 = i;
+            }
+        }
+        return [
+            pts[idx0],
+            pts[(idx0 + 1) % 4],
+            pts[(idx0 + 2) % 4],
+            pts[(idx0 + 3) % 4]
+        ];
+    }
+    _solveLinear8x8(matrixA, vecB) {
+        const n = 8;
+        const aug = matrixA.map((row, i) => [...row, vecB[i]]);
+        for (let col = 0; col < n; col++) {
+            let pivotRow = col;
+            let maxAbs = Math.abs(aug[col][col]);
+            for (let r = col + 1; r < n; r++) {
+                const v = Math.abs(aug[r][col]);
+                if (v > maxAbs) {
+                    maxAbs = v;
+                    pivotRow = r;
+                }
+            }
+            if (maxAbs < 1e-10) return null;
+            if (pivotRow !== col) {
+                const tmp = aug[col];
+                aug[col] = aug[pivotRow];
+                aug[pivotRow] = tmp;
+            }
+            const pivot = aug[col][col];
+            for (let j = col; j <= n; j++) {
+                aug[col][j] /= pivot;
+            }
+            for (let r = 0; r < n; r++) {
+                if (r === col) continue;
+                const factor = aug[r][col];
+                if (factor === 0.0) continue;
+                for (let j = col; j <= n; j++) {
+                    aug[r][j] -= factor * aug[col][j];
+                }
+            }
+        }
+        return aug.map(row => row[n]);
+    }
+    _invert3x3(m) {
+        const [a, b, c] = m[0];
+        const [d, e, f] = m[1];
+        const [g, h, i] = m[2];
+        const c00 = e * i - f * h;
+        const c01 = -(d * i - f * g);
+        const c02 = d * h - e * g;
+        const c10 = -(b * i - c * h);
+        const c11 = a * i - c * g;
+        const c12 = -(a * h - b * g);
+        const c20 = b * f - c * e;
+        const c21 = -(a * f - c * d);
+        const c22 = a * e - b * d;
+        const det = a * c00 + b * c01 + c * c02;
+        if (Math.abs(det) < 1e-10) return null;
+        const invDet = 1.0 / det;
+        return [
+            [c00 * invDet, c10 * invDet, c20 * invDet],
+            [c01 * invDet, c11 * invDet, c21 * invDet],
+            [c02 * invDet, c12 * invDet, c22 * invDet]
+        ];
+    }
+    computeHomographyFromRect(quad, widthM, lengthM) {
+        const ordered = this.orderQuadClockwise(quad);
+        if (!ordered) return null;
+        const w = parseFloat(widthM);
+        const l = parseFloat(lengthM);
+        if (!Number.isFinite(w) || !Number.isFinite(l) || w <= 0.05 || l <= 0.05) return null;
+        const worldPts = [[0.0, 0.0], [w, 0.0], [w, l], [0.0, l]];
+        const matA = [];
+        const vecB = [];
+        for (let i = 0; i < 4; i++) {
+            const [xw, yw] = worldPts[i];
+            const [u, v] = ordered[i];
+            matA.push([xw, yw, 1.0, 0.0, 0.0, 0.0, -xw * u, -yw * u]);
+            vecB.push(u);
+            matA.push([0.0, 0.0, 0.0, xw, yw, 1.0, -xw * v, -yw * v]);
+            vecB.push(v);
+        }
+        const sol = this._solveLinear8x8(matA, vecB);
+        if (!sol) return null;
+        const H = [
+            [sol[0], sol[1], sol[2]],
+            [sol[3], sol[4], sol[5]],
+            [sol[6], sol[7], 1.0]
+        ];
+        const H_inv = this._invert3x3(H);
+        if (!H_inv) return null;
+        return { H, H_inv, quad: ordered, width_m: w, length_m: l };
+    }
+    applyHomography(mat, x, y, requirePositiveW = false) {
+        if (!mat) return null;
+        const w = mat[2][0] * x + mat[2][1] * y + mat[2][2];
+        if (requirePositiveW) {
+            if (w <= 1e-5) return null;
+        } else if (Math.abs(w) < 1e-5) {
+            return null;
+        }
+        const u = (mat[0][0] * x + mat[0][1] * y + mat[0][2]) / w;
+        const v = (mat[1][0] * x + mat[1][1] * y + mat[1][2]) / w;
+        if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+        return [u, v];
+    }
+    getMapHomography(globalConfig) {
+        const cfg = globalConfig || {};
+        const is3dSelected = (cfg.projection_mode === 'perspective_3d');
+        if (!is3dSelected) {
+            return { active: false, is_3d_selected: false, H: null, H_inv: null, quad: null, width_m: 0, length_m: 0 };
+        }
+        const calib = cfg.calib_3d;
+        if (!calib || typeof calib !== 'object') {
+            return { active: false, is_3d_selected: true, H: null, H_inv: null, quad: null, width_m: 0, length_m: 0 };
+        }
+        let cacheKey = '';
+        try {
+            cacheKey = JSON.stringify({ q: calib.quad, w: calib.width_m, l: calib.length_m });
+        } catch (e) {
+            return { active: false, is_3d_selected: true, H: null, H_inv: null, quad: null, width_m: 0, length_m: 0 };
+        }
+        const cached = this._homographyCache.get(cacheKey);
+        if (cached) return cached;
+        const solved = this.computeHomographyFromRect(calib.quad, calib.width_m, calib.length_m);
+        const res = solved
+            ? { active: true, is_3d_selected: true, ...solved }
+            : { active: false, is_3d_selected: true, H: null, H_inv: null, quad: null, width_m: 0, length_m: 0 };
+        if (this._homographyCache.size > 32) this._homographyCache.clear();
+        this._homographyCache.set(cacheKey, res);
+        return res;
+    }
     calculate(cfg, point) {
         let xVal = point.x;
         let yVal = point.y;
@@ -21,10 +189,18 @@ export class RadarMath {
                 yVal = 0;
             }
         }
-        let xm = xVal / 1000.0;
-        let ym = yVal / 1000.0;
+        const xm = xVal / 1000.0;
+        const ym = yVal / 1000.0;
+        const ox = parseFloat(cfg.origin_x) || 50;
+        const oy = parseFloat(cfg.origin_y) || 50;
+        if (cfg.homography && cfg.homography.active) {
+            const pt = this.radarLocalToCanvas(cfg, xm, ym);
+            if (!pt) return { left: ox, top: oy, active: false };
+            return { left: pt[0], top: pt[1], active: true };
+        }
+        let curXm = xm;
         if (cfg.mirror_x) {
-            xm = -xm;
+            curXm = -curXm;
         }
         const rot = parseFloat(cfg.rotation) || 0;
         const baseRad = (rot - 90) * Math.PI / 180.0;
@@ -32,12 +208,10 @@ export class RadarMath {
         const yVecY = Math.sin(baseRad);
         const xVecX = Math.cos(baseRad + (Math.PI / 2));
         const xVecY = Math.sin(baseRad + (Math.PI / 2));
-        const ox = parseFloat(cfg.origin_x) || 50;
-        const oy = parseFloat(cfg.origin_y) || 50;
         const sx = parseFloat(cfg.scale_x) || 5;
         const sy = parseFloat(cfg.scale_y) || 5;
-        const finalX = ox + (xm * sx * xVecX) + (ym * sy * yVecX);
-        const finalY = oy + (xm * sx * xVecY) + (ym * sy * yVecY);
+        const finalX = ox + (curXm * sx * xVecX) + (ym * sy * yVecX);
+        const finalY = oy + (curXm * sx * xVecY) + (ym * sy * yVecY);
         return { left: finalX, top: finalY, active: true };
     }
     canvasToRadarLocal(cfg, px, py) {
@@ -51,6 +225,19 @@ export class RadarMath {
         const yVecY = Math.sin(baseRad);
         const xVecX = Math.cos(baseRad + (Math.PI / 2));
         const xVecY = Math.sin(baseRad + (Math.PI / 2));
+        if (cfg.homography && cfg.homography.active) {
+            const gainX = parseFloat(cfg.gain_x) || 1.0;
+            const gainY = parseFloat(cfg.gain_y) || 1.0;
+            const originWorld = this.applyHomography(cfg.homography.H_inv, ox, oy);
+            const ptWorld = this.applyHomography(cfg.homography.H_inv, px, py);
+            if (!originWorld || !ptWorld) return null;
+            const dxW = ptWorld[0] - originWorld[0];
+            const dyW = ptWorld[1] - originWorld[1];
+            let xm = (dxW * xVecX + dyW * xVecY) / gainX;
+            let ym = (dxW * yVecX + dyW * yVecY) / gainY;
+            if (cfg.mirror_x) xm = -xm;
+            return { xm, ym };
+        }
         const dx = px - ox;
         const dy = py - oy;
         let xm = (dx * xVecX + dy * xVecY) / (sx || 1);
@@ -73,6 +260,17 @@ export class RadarMath {
         const xVecY = Math.sin(baseRad + (Math.PI / 2));
         const ox = parseFloat(cfg.origin_x) || 50;
         const oy = parseFloat(cfg.origin_y) || 50;
+        if (cfg.homography && cfg.homography.active) {
+            const gainX = parseFloat(cfg.gain_x) || 1.0;
+            const gainY = parseFloat(cfg.gain_y) || 1.0;
+            const originWorld = this.applyHomography(cfg.homography.H_inv, ox, oy);
+            if (!originWorld) return null;
+            const wx = originWorld[0] + (curXm * gainX * xVecX) + (ym * gainY * yVecX);
+            const wy = originWorld[1] + (curXm * gainX * xVecY) + (ym * gainY * yVecY);
+            const pt = this.applyHomography(cfg.homography.H, wx, wy, true);
+            if (!pt) return null;
+            return [parseFloat(pt[0].toFixed(2)), parseFloat(pt[1].toFixed(2))];
+        }
         const sx = parseFloat(cfg.scale_x) || 5;
         const sy = parseFloat(cfg.scale_y) || 5;
         const px = ox + (curXm * sx * xVecX) + (ym * sy * yVecX);

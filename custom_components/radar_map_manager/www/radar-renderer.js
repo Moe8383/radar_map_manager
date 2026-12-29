@@ -1,4 +1,4 @@
-import { TargetFilter } from './radar-math.js?v=1.3.20';
+import { TargetFilter } from './radar-math.js?v=1.3.26';
 export class RadarRenderer {
     constructor(math, root) {
         this.math = math;
@@ -457,6 +457,7 @@ export class RadarRenderer {
         const rIndex = allRadars.findIndex(r => r.name === rName);
         const globalConfig = (this.currentState.data && this.currentState.data.global_config) || {};
         const baseRadarColor = userColors[rIndex] || targetDefColors[rIndex % targetDefColors.length] || globalConfig.fused_color || '#00e5ff';
+        const is3dMode = !!(cfg.homography && cfg.homography.active);
         const rot = parseFloat(cfg.rotation) || 0;
         const baseRad = (rot - 90) * Math.PI / 180.0;
         const yVecX = Math.cos(baseRad);
@@ -508,9 +509,18 @@ export class RadarRenderer {
                     yVal = 0;
                 }
             }
-            if (cfg.mirror_x) xVal = -xVal;
-            let finalX = ox + (xVal * sx * xVecX) + (yVal * sy * yVecX);
-            let finalY = oy + (xVal * sx * xVecY) + (yVal * sy * yVecY);
+            let finalX = 0;
+            let finalY = 0;
+            if (is3dMode) {
+                const projected = this.math.radarLocalToCanvas(cfg, xVal, yVal);
+                if (!projected) continue;
+                finalX = projected[0];
+                finalY = projected[1];
+            } else {
+                if (cfg.mirror_x) xVal = -xVal;
+                finalX = ox + (xVal * sx * xVecX) + (yVal * sy * yVecX);
+                finalY = oy + (xVal * sx * xVecY) + (yVal * sy * yVecY);
+            }
             let pixelX = (finalX / 100) * rect.width;
             let pixelY = (finalY / 100) * rect.height;
             let ptColor;
@@ -537,14 +547,23 @@ export class RadarRenderer {
         }
     }
     getRadarConfig(state, rName, hass) {
+        const globalConfig = (state.data && state.data.global_config) || {};
+        const homography = this.math.getMapHomography(globalConfig);
+        const is3dMode = !!(homography && homography.active);
+        const radarData = (state.data && state.data[rName]) || {};
         const getVal = (key, def) => {
             let val = def;
             if (state.editMode === 'layout' && rName === state.radar && state.layoutChanges && state.layoutChanges[key] !== undefined) {
                 val = state.layoutChanges[key];
             } else {
-                const radarData = (state.data && state.data[rName]) || {};
                 const layout = radarData.layout || {};
-                if (layout[key] !== undefined) val = layout[key];
+                const layout3d = radarData.layout_3d || {};
+                if (is3dMode && (key === 'origin_x' || key === 'origin_y' || key === 'rotation' || key === 'gain_x' || key === 'gain_y')) {
+                    if (layout3d[key] !== undefined) val = layout3d[key];
+                    else if (layout[key] !== undefined) val = layout[key];
+                } else if (layout[key] !== undefined) {
+                    val = layout[key];
+                }
             }
             if (key === 'mirror_x' || key === 'enable_3d' || key === 'ceiling_mount') return !!val;
             if (typeof val === 'string') val = parseFloat(val);
@@ -552,7 +571,6 @@ export class RadarRenderer {
             return val;
         };
         let radarType = getVal('radar_type', undefined);
-        const radarData = (state.data && state.data[rName]) || {};
         if (radarType === undefined) radarType = radarData.capabilities && radarData.capabilities.radar_type !== undefined ? radarData.capabilities.radar_type : 1;
         let radarH = getVal('mount_height', 2.5);
         const hasTempHeight = state.editMode === 'layout' && rName === state.radar && state.layoutChanges && state.layoutChanges['mount_height'] !== undefined;
@@ -600,12 +618,16 @@ export class RadarRenderer {
             origin_y: getVal('origin_y', 50),
             scale_x: getVal('scale_x', 5),
             scale_y: getVal('scale_y', 5),
+            gain_x: getVal('gain_x', 1.0),
+            gain_y: getVal('gain_y', 1.0),
             rotation: getVal('rotation', 0),
             mirror_x: getVal('mirror_x', false),
             mount_height: radarH,
             radar_type: radarType,
             ceiling_mount: isCeiling,
-            target_height: 1.2
+            target_height: 1.2,
+            homography: homography,
+            is_3d_mode: is3dMode
         };
     }
     _getAllRadars(state, config, hass) {
@@ -641,12 +663,79 @@ export class RadarRenderer {
         if (!svg || !dotsLayer || !hass || !hass.states) return;
         while (svg.firstChild) svg.removeChild(svg.firstChild);
         const allRadars = this._getAllRadars(state, config, hass);
+        this.draw3dFloorGrid(state, config, svg);
         this.drawZones(state, config, svg);
         this.drawDrawingGuides(state, svg);
         if (state.editing && state.editMode === 'layout') {
             this.drawRadarAvatars(state, config, svg, hass, allRadars, state.aspectRatio);
         }
         this.drawTargets(state, config, hass, allRadars);
+    }
+    draw3dFloorGrid(state, config, svg) {
+        if (!state.editing || state.isCalibratingMap === '3D') return;
+        const globalConfig = (state.data && state.data.global_config) || {};
+        if (globalConfig.show_3d_grid === false) return;
+        const hom = this.math.getMapHomography(globalConfig);
+        if (!hom || !hom.active) return;
+        const wM = hom.width_m;
+        const lM = hom.length_m;
+        const corners = [[0, 0], [100, 0], [100, 100], [0, 100]];
+        let minX = 0, maxX = wM, minY = 0, maxY = lM;
+        corners.forEach(([u, v]) => {
+            const wp = this.math.applyHomography(hom.H_inv, u, v);
+            if (wp) {
+                if (wp[0] < minX) minX = wp[0];
+                if (wp[0] > maxX) maxX = wp[0];
+                if (wp[1] < minY) minY = wp[1];
+                if (wp[1] > maxY) maxY = wp[1];
+            }
+        });
+        minX = Math.max(-20, Math.floor(minX));
+        maxX = Math.min(wM + 20, Math.ceil(maxX));
+        minY = Math.max(-20, Math.floor(minY));
+        maxY = Math.min(lM + 20, Math.ceil(maxY));
+        const stepX = Math.max(1, Math.ceil((maxX - minX) / 45));
+        const stepY = Math.max(1, Math.ceil((maxY - minY) / 45));
+        const g = this._create('g', { class: 'rmm-3d-floor-grid', pointerEvents: 'none' });
+        const drawWorldPolyline = (x0, y0, x1, y1, color, strokeW, opacity, dash = '') => {
+            const segs = 12;
+            let pts = [];
+            const flush = () => {
+                if (pts.length >= 2) {
+                    const style = { fill: 'none', stroke: color, strokeWidth: strokeW, strokeOpacity: opacity, pointerEvents: 'none' };
+                    if (dash) style.strokeDasharray = dash;
+                    g.appendChild(this._create('polyline', { points: pts.join(' ') }, style));
+                }
+                pts = [];
+            };
+            for (let i = 0; i <= segs; i++) {
+                const t = i / segs;
+                const wx = x0 + (x1 - x0) * t;
+                const wy = y0 + (y1 - y0) * t;
+                const cp = this.math.applyHomography(hom.H, wx, wy, true);
+                if (!cp || cp[0] < -20 || cp[0] > 120 || cp[1] < -20 || cp[1] > 120) {
+                    flush();
+                } else {
+                    pts.push(`${cp[0].toFixed(2)},${cp[1].toFixed(2)}`);
+                }
+            }
+            flush();
+        };
+        for (let x = minX; x <= maxX; x += stepX) {
+            drawWorldPolyline(x, minY, x, maxY, '#00E5FF', '0.18', x === 0 ? '0.45' : '0.22');
+        }
+        for (let y = minY; y <= maxY; y += stepY) {
+            drawWorldPolyline(minX, y, maxX, y, '#00E5FF', '0.18', y === 0 ? '0.45' : '0.22');
+        }
+        if (state.editMode === 'settings' && hom.quad && hom.quad.length === 4) {
+            const q = hom.quad;
+            g.appendChild(this._create('polygon', { points: q.map(p => p.join(',')).join(' ') }, {
+                fill: 'rgba(0, 229, 255, 0.08)', stroke: '#FFD700', strokeWidth: '0.3', strokeDasharray: '2,1.5', pointerEvents: 'none'
+            }));
+            g.appendChild(this._create('line', { x1: q[0][0], y1: q[0][1], x2: q[1][0], y2: q[1][1] }, { stroke: '#00E5FF', strokeWidth: '0.55', pointerEvents: 'none' }));
+            g.appendChild(this._create('line', { x1: q[0][0], y1: q[0][1], x2: q[3][0], y2: q[3][1] }, { stroke: '#FF9800', strokeWidth: '0.55', pointerEvents: 'none' }));
+        }
+        svg.appendChild(g);
     }
     drawDrawingGuides(state, svg) {
         const isDrawing = state.isAddingNew || (state.editing && state.points && state.points.length > 0);
@@ -973,33 +1062,28 @@ export class RadarRenderer {
             }
             if (isSelZone && (typeKey === 'hw_block_zones' || typeKey === 'hw_detect_zones' || typeKey === 'hw_stay_zones') && pts.length >= 3) {
                 const cfg = this.getRadarConfig(state, rName, null);
-                const ox = parseFloat(cfg.origin_x) || 50; const oy = parseFloat(cfg.origin_y) || 50;
-                const sx = parseFloat(cfg.scale_x) || 5; const sy = parseFloat(cfg.scale_y) || 5;
-                const rot = parseFloat(cfg.rotation) || 0;
-                const baseRad = (rot - 90) * Math.PI / 180.0;
-                const yVecX = Math.cos(baseRad); const yVecY = Math.sin(baseRad);
-                const xVecX = Math.cos(baseRad + (Math.PI / 2)); const xVecY = Math.sin(baseRad + (Math.PI / 2));
                 let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
                 pts.forEach(p => {
-                    const dx = p[0] - ox; const dy = p[1] - oy;
-                    let lx = (dx * xVecX + dy * xVecY) / sx;
-                    let ly = (dx * yVecX + dy * yVecY) / sy;
-                    if (cfg.mirror_x) lx = -lx;
-                    if (lx < minX) minX = lx; if (lx > maxX) maxX = lx;
-                    if (ly < minY) minY = ly; if (ly > maxY) maxY = ly;
+                    const loc = this.math.canvasToRadarLocal(cfg, p[0], p[1]);
+                    if (!loc) return;
+                    if (loc.xm < minX) minX = loc.xm; if (loc.xm > maxX) maxX = loc.xm;
+                    if (loc.ym < minY) minY = loc.ym; if (loc.ym > maxY) maxY = loc.ym;
                 });
-                const tempCfg = Object.assign({}, cfg, { enable_correction: false });
-                const c1 = this.math.calculate(tempCfg, { x: minX * 1000, y: minY * 1000 });
-                const c2 = this.math.calculate(tempCfg, { x: maxX * 1000, y: minY * 1000 });
-                const c3 = this.math.calculate(tempCfg, { x: maxX * 1000, y: maxY * 1000 });
-                const c4 = this.math.calculate(tempCfg, { x: minX * 1000, y: maxY * 1000 });
-                const boxPts = `${c1.left},${c1.top} ${c2.left},${c2.top} ${c3.left},${c3.top} ${c4.left},${c4.top}`;
-                const boxColor = TYPE_COLORS[typeKey] || '#FFFFFF';
-                const boxStroke = Math.max(0.35, zoneStroke * 0.75);
-                group.appendChild(this._create('polygon', { points: boxPts }, {
-                    fill: 'none', stroke: boxColor, strokeWidth: boxStroke,
-                    strokeDasharray: '2,2', pointerEvents: 'none', opacity: 0.85
-                }));
+                if (Number.isFinite(minX) && Number.isFinite(maxX) && Number.isFinite(minY) && Number.isFinite(maxY)) {
+                    const c1 = this.math.radarLocalToCanvas(cfg, minX, minY);
+                    const c2 = this.math.radarLocalToCanvas(cfg, maxX, minY);
+                    const c3 = this.math.radarLocalToCanvas(cfg, maxX, maxY);
+                    const c4 = this.math.radarLocalToCanvas(cfg, minX, maxY);
+                    if (c1 && c2 && c3 && c4) {
+                        const boxPts = `${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${c3[0]},${c3[1]} ${c4[0]},${c4[1]}`;
+                        const boxColor = TYPE_COLORS[typeKey] || '#FFFFFF';
+                        const boxStroke = Math.max(0.35, zoneStroke * 0.75);
+                        group.appendChild(this._create('polygon', { points: boxPts }, {
+                            fill: 'none', stroke: boxColor, strokeWidth: boxStroke,
+                            strokeDasharray: '2,2', pointerEvents: 'none', opacity: 0.85
+                        }));
+                    }
+                }
             }
             return group;
         };
@@ -1030,7 +1114,52 @@ export class RadarRenderer {
             if (state.editMode === 'layout') activeType = state.radar_zone_type || 'monitor_zones';
             else if (state.editMode === 'global') activeType = state.global_zone_type || 'include_zones';
             const color = TYPE_COLORS[activeType] || 'white';
-            if (state.isCalibratingMap) {
+            if (state.isCalibratingMap === '3D') {
+                const pts = state.points;
+                if (pts.length >= 2 && pts.length < 4) {
+                    svg.appendChild(this._create('polyline', {
+                        points: pts.map(p => p.join(',')).join(' ')
+                    }, { fill: 'none', stroke: '#FFD700', strokeWidth: zoneStroke * 1.1, strokeDasharray: '3,2', pointerEvents: 'none' }));
+                }
+                if (pts.length < 4 && state.mousePos) {
+                    const last = pts[pts.length - 1];
+                    svg.appendChild(this._create('line', {
+                        x1: last[0], y1: last[1], x2: state.mousePos.x, y2: state.mousePos.y
+                    }, { stroke: '#FFD700', strokeWidth: zoneStroke * 1.0, strokeDasharray: '3,2', pointerEvents: 'none' }));
+                }
+                if (pts.length === 4) {
+                    svg.appendChild(this._create('polygon', {
+                        points: pts.map(p => p.join(',')).join(' ')
+                    }, { fill: 'rgba(0, 229, 255, 0.14)', stroke: '#FFD700', strokeWidth: zoneStroke * 1.0, strokeDasharray: '3,2', pointerEvents: 'none' }));
+                    const drawLabeledEdge = (pStart, pEnd, strokeCol, tag) => {
+                        svg.appendChild(this._create('line', {
+                            x1: pStart[0], y1: pStart[1], x2: pEnd[0], y2: pEnd[1]
+                        }, { stroke: strokeCol, strokeWidth: zoneStroke * 2.0, pointerEvents: 'none' }));
+                        const mx = (pStart[0] + pEnd[0]) * 0.5;
+                        const my = (pStart[1] + pEnd[1]) * 0.5;
+                        svg.appendChild(this._create('circle', {
+                            cx: mx, cy: my, r: Math.max(2.0, baseR * 1.7)
+                        }, { fill: strokeCol, stroke: '#111', strokeWidth: '0.35', pointerEvents: 'none' }));
+                        const lbl = this._create('text', {
+                            x: mx, y: my + 0.85
+                        }, { fontSize: '2.4px', fill: '#111', textAnchor: 'middle', fontWeight: 'bold', pointerEvents: 'none' });
+                        lbl.textContent = tag;
+                        svg.appendChild(lbl);
+                    };
+                    drawLabeledEdge(pts[0], pts[1], '#00E5FF', 'A');
+                    drawLabeledEdge(pts[0], pts[3], '#FF9800', 'B');
+                }
+                pts.forEach((p, idx) => {
+                    svg.appendChild(this._create('circle', {
+                        cx: p[0], cy: p[1], r: Math.max(1.6, baseR * 1.5)
+                    }, { fill: '#FFD700', stroke: 'white', strokeWidth: '0.5', pointerEvents: 'none' }));
+                    const t = this._create('text', {
+                        x: p[0], y: p[1] + 0.75
+                    }, { fontSize: '2.1px', fill: '#111', textAnchor: 'middle', fontWeight: 'bold', pointerEvents: 'none' });
+                    t.textContent = String(idx + 1);
+                    svg.appendChild(t);
+                });
+            } else if (state.isCalibratingMap) {
                 state.points.forEach(p => svg.appendChild(this._create('circle', { cx: p[0], cy: p[1], r: baseR * 1.5 }, { fill: '#FFD700', stroke: 'white', strokeWidth: 1, pointerEvents: 'none' })));
                 if (state.points.length === 1 && state.mousePos) {
                     let mx = state.mousePos.x;

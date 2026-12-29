@@ -1,5 +1,11 @@
 import logging
 import math
+from .geometry import (
+    apply_homography,
+    get_effective_pose,
+    get_map_homography,
+    radar_local_to_canvas,
+)
 _LOGGER = logging.getLogger(__name__)
 class FusionEngine:
     def __init__(self, hass, coordinator=None):
@@ -33,6 +39,10 @@ class FusionEngine:
                 entrance_zones = current_map_zones.get("entrance_zones", [])
                 origin_x = float(layout.get('origin_x', 50))
                 origin_y = float(layout.get('origin_y', 50))
+                map_hom = get_map_homography(map_config)
+                if map_hom["active"]:
+                    eff_pose = get_effective_pose(r_conf, True)
+                    origin_x, origin_y = eff_pose[0], eff_pose[1]
                 caps = r_conf.get("capabilities", {})
                 radar_type = int(layout.get("radar_type", caps.get("radar_type", 1)))
                 is_3d = (radar_type == 3 or caps.get("z", False))
@@ -83,7 +93,7 @@ class FusionEngine:
                     })
                     if not raw_point.get('is_1d') and abs(raw_point['x']) < 100 and abs(raw_point['y']) < 100:
                         continue
-                    projected = self._calculate_standard_coord(layout, raw_point, target_h, radar_type, radar_h)
+                    projected = self._calculate_standard_coord(r_conf, map_config, raw_point, target_h, radar_type, radar_h)
                     if projected and projected.get('active'):
                         px, py = projected['left'], projected['top']
                         if monitor_zones:
@@ -145,11 +155,13 @@ class FusionEngine:
                 fall_enabled = has_3d and bool(map_config.get("fall_alert_enabled", True))
                 fall_threshold_h = float(map_config.get("fall_threshold_h", radar_f_cfg.get('threshold_h', 0.40)))
                 fall_duration = float(map_config.get("fall_duration", radar_f_cfg.get('duration', 5.0)))
+                map_hom = get_map_homography(map_config)
+                hom_inv = map_hom["H_inv"] if map_hom["active"] else None
                 fused_results = self._cluster_targets(
                     map_id, points, merge_dist, ema_level, update_interval,
                     map_entrance, map_exclude, map_stationary, verify_delay, hibernation_ttl_sec, map_scale_x, map_scale_y, enable_verify_rule,
                     max_jump_base, max_jump_speed, stationary_max_hold_sec, enable_tracking,
-                    fall_enabled, fall_threshold_h, fall_duration
+                    fall_enabled, fall_threshold_h, fall_duration, hom_inv
                 )
                 if map_id in maps:
                     maps[map_id]['targets'] = fused_results
@@ -200,8 +212,9 @@ class FusionEngine:
                     return {'x': 0, 'y': dist_mm, 'z': 0, 'is_1d': True} 
                 except: pass
         return None
-    def _calculate_standard_coord(self, layout, point, target_h_m=1.5, radar_type=1, radar_h=2.5):
+    def _calculate_standard_coord(self, r_conf, map_config, point, target_h_m=1.5, radar_type=1, radar_h=2.5):
         try:
+            layout = r_conf.get("layout", {}) if isinstance(r_conf, dict) else {}
             x_val = point['x']
             y_val = point['y']
             z_val = point.get('z', 0)
@@ -223,23 +236,30 @@ class FusionEngine:
                 abs_height = z_val / 1000.0
             xm = x_val / 1000.0
             ym = y_val / 1000.0
-            if layout.get('mirror_x', False): xm = -xm
-            ox = float(layout.get('origin_x', 50))
-            oy = float(layout.get('origin_y', 50))
-            sx = float(layout.get('scale_x', 5))
-            sy = float(layout.get('scale_y', 5))
-            rot = float(layout.get('rotation', 0))
-            base_rad = (rot - 90) * math.pi / 180.0
-            y_vec_x = math.cos(base_rad); y_vec_y = math.sin(base_rad)
-            x_vec_x = math.cos(base_rad + (math.pi / 2)); x_vec_y = math.sin(base_rad + (math.pi / 2))
-            final_x = ox + (xm * sx * x_vec_x) + (ym * sy * y_vec_x)
-            final_y = oy + (xm * sx * x_vec_y) + (ym * sy * y_vec_y)
-            return {'left': final_x, 'top': final_y, 'active': True, 'abs_height': abs_height}
+            projected = radar_local_to_canvas(r_conf, map_config, xm, ym)
+            if projected is None:
+                return {'left': 0.0, 'top': 0.0, 'active': False, 'abs_height': abs_height}
+            final_x, final_y, world_x, world_y = projected
+            return {
+                'left': final_x,
+                'top': final_y,
+                'world_x': world_x,
+                'world_y': world_y,
+                'active': True,
+                'abs_height': abs_height
+            }
         except Exception as e:
             return None
-    def _cluster_targets(self, map_id, points, merge_dist_m=0.8, ema_level=7, update_interval=0.1, entrance_zones=None, exclude_zones=None, stationary_zones=None, verify_delay=2.5, hibernation_ttl_sec=43200, map_scale_x=5.0, map_scale_y=5.0, enable_verify_rule=True, max_jump_base=1.0, max_jump_speed=2.5, stationary_max_hold_sec=300.0, enable_tracking=True, fall_enabled=True, fall_threshold_h=0.40, fall_duration=5.0):
+    def _cluster_targets(self, map_id, points, merge_dist_m=0.8, ema_level=7, update_interval=0.1, entrance_zones=None, exclude_zones=None, stationary_zones=None, verify_delay=2.5, hibernation_ttl_sec=43200, map_scale_x=5.0, map_scale_y=5.0, enable_verify_rule=True, max_jump_base=1.0, max_jump_speed=2.5, stationary_max_hold_sec=300.0, enable_tracking=True, fall_enabled=True, fall_threshold_h=0.40, fall_duration=5.0, homography_inv=None):
         import time
         current_time = time.time()
+        def _dist_m(ax, ay, bx, by):
+            if homography_inv is not None:
+                pa = apply_homography(homography_inv, ax, ay)
+                pb = apply_homography(homography_inv, bx, by)
+                if pa is not None and pb is not None:
+                    return math.hypot(pa[0] - pb[0], pa[1] - pb[1])
+            return math.hypot((ax - bx) / map_scale_x, (ay - by) / map_scale_y)
         old_targets = self._history.get(map_id, {})
         available_old = list(old_targets.keys())
         if not points: 
@@ -272,13 +292,13 @@ class FusionEngine:
                     if is_p1_1d: ox, oy = p1.get('origin_x'), p1.get('origin_y')
                     else: ox, oy = p2.get('origin_x'), p2.get('origin_y')
                     if ox is not None and oy is not None:
-                        r1 = math.sqrt(((p1['x'] - ox)/map_scale_x)**2 + ((p1['y'] - oy)/map_scale_y)**2)
-                        r2 = math.sqrt(((p2['x'] - ox)/map_scale_x)**2 + ((p2['y'] - oy)/map_scale_y)**2)
+                        r1 = _dist_m(p1['x'], p1['y'], ox, oy)
+                        r2 = _dist_m(p2['x'], p2['y'], ox, oy)
                         dist_m = abs(r1 - r2)
                     else:
-                        dist_m = math.hypot((p1['x'] - p2['x'])/map_scale_x, (p1['y'] - p2['y'])/map_scale_y)
+                        dist_m = _dist_m(p1['x'], p1['y'], p2['x'], p2['y'])
                 else:
-                    dist_m = math.hypot((p1['x'] - p2['x'])/map_scale_x, (p1['y'] - p2['y'])/map_scale_y)
+                    dist_m = _dist_m(p1['x'], p1['y'], p2['x'], p2['y'])
                 if dist_m < merge_threshold_m:
                     cluster.append(p2)
                     used[j] = True
@@ -356,7 +376,7 @@ class FusionEngine:
                 if not old_targets[old_id].get('hibernating', False) and old_targets[old_id].get('is_verified', False):
                     ox = old_targets[old_id]['x']
                     oy = old_targets[old_id]['y']
-                    dist_m = math.hypot((new_c['x'] - ox)/map_scale_x, (new_c['y'] - oy)/map_scale_y)
+                    dist_m = _dist_m(new_c['x'], new_c['y'], ox, oy)
                     if dist_m < best_dist and dist_m < max_jump_m:
                         best_dist = dist_m
                         best_id = old_id
@@ -366,7 +386,7 @@ class FusionEngine:
                     if old_targets[old_id].get('hibernating', False):
                         ox = old_targets[old_id]['x']
                         oy = old_targets[old_id]['y']
-                        dist_m = math.hypot((new_c['x'] - ox)/map_scale_x, (new_c['y'] - oy)/map_scale_y)
+                        dist_m = _dist_m(new_c['x'], new_c['y'], ox, oy)
                         if dist_m < resurrect_radius_m and dist_m < best_dist:
                             best_dist = dist_m
                             best_id = old_id
@@ -377,7 +397,7 @@ class FusionEngine:
                     if not old_targets[old_id].get('hibernating', False) and not old_targets[old_id].get('is_verified', False):
                         ox = old_targets[old_id]['x']
                         oy = old_targets[old_id]['y']
-                        dist_m = math.hypot((new_c['x'] - ox)/map_scale_x, (new_c['y'] - oy)/map_scale_y)
+                        dist_m = _dist_m(new_c['x'], new_c['y'], ox, oy)
                         if dist_m < best_dist and dist_m < max_jump_m:
                             best_dist = dist_m
                             best_id = old_id
@@ -602,7 +622,7 @@ class FusionEngine:
                 time_since_last_seen = current_time - old_t.get('last_seen', current_time)
                 is_redundant = False
                 for ax, ay in active_verified_points:
-                    if math.hypot((old_t['x'] - ax)/map_scale_x, (old_t['y'] - ay)/map_scale_y) < resurrect_radius_m:
+                    if _dist_m(old_t['x'], old_t['y'], ax, ay) < resurrect_radius_m:
                         is_redundant = True
                         break
                 if in_stationary and not in_exclude and time_since_last_seen < specific_hold_sec and not is_redundant:

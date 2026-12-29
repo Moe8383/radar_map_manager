@@ -32,6 +32,13 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.config_entries import ConfigEntry
 from .coordinator import RadarCoordinator
 from .processor import RadarProcessor
+from .geometry import (
+    canvas_to_radar_local,
+    get_effective_pose,
+    get_map_homography,
+    radar_local_to_canvas,
+    sync_map_projection_transition,
+)
 from .const import (
     DOMAIN,
     CONF_RADARS,
@@ -128,6 +135,7 @@ UPDATE_ZONE_SCHEMA = vol.Schema({
 UPDATE_LAYOUT_SCHEMA = vol.Schema({
     vol.Required("radar_name"): cv.string,
     vol.Required("layout"): dict,
+    vol.Optional("layout_3d"): dict,
     vol.Optional("map_group"): cv.string,
     vol.Optional("zones"): dict,
 })
@@ -149,7 +157,10 @@ UPDATE_MAP_CONFIG_SCHEMA = vol.Schema({
     vol.Optional("stationary_max_hold"): vol.Coerce(float),
     vol.Optional("auto_block_duration"): vol.Coerce(int),
     vol.Optional("panel_opacity"): vol.Coerce(float),
-})
+    vol.Optional("projection_mode"): vol.In(["ortho", "perspective_3d"]),
+    vol.Optional("calib_3d"): dict,
+    vol.Optional("show_3d_grid"): vol.Coerce(bool),
+}, extra=vol.ALLOW_EXTRA)
 def get_t(hass, key, *args):
     lang = hass.config.language if hasattr(hass.config, 'language') else 'en'
     is_zh = lang.startswith('zh')
@@ -281,24 +292,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                     r_conf["capabilities"] = caps
             max_zones = caps.get("max_hw_zones", 3)
             if max_zones == 0: continue 
-            layout = r_conf.get("layout", {})
-            ox = float(layout.get('origin_x', 50)); oy = float(layout.get('origin_y', 50))
-            sx = float(layout.get('scale_x', 5)); sy = float(layout.get('scale_y', 5))
-            rot = float(layout.get('rotation', 0))
-            base_rad = (rot - 90) * math.pi / 180.0
-            y_vec_x = math.cos(base_rad); y_vec_y = math.sin(base_rad)
-            x_vec_x = math.cos(base_rad + (math.pi / 2)); x_vec_y = math.sin(base_rad + (math.pi / 2))
+            map_group = r_conf.get("map_group", "default")
+            map_config = coordinator.data.get("maps", {}).get(map_group, {}).get("config", {})
             def extract_rects(zones):
                 res = []
                 for i in range(max_zones):
                     if i < len(zones) and len(zones[i].get("points", [])) >= 3:
                         x_vals, y_vals = [] , []
                         for p in zones[i]["points"]:
-                            dx = p[0] - ox; dy = p[1] - oy
-                            x_m = (dx * x_vec_x + dy * x_vec_y) / sx
-                            y_m = (dx * y_vec_x + dy * y_vec_y) / sy
-                            if layout.get('mirror_x', False): x_m = -x_m
+                            local_pt = canvas_to_radar_local(r_conf, map_config, float(p[0]), float(p[1]))
+                            if local_pt is None:
+                                continue
+                            x_m, y_m = local_pt
                             x_vals.append(x_m * 1000.0); y_vals.append(y_m * 1000.0)
+                        if not x_vals or not y_vals:
+                            continue
                         x_min, x_max = min(x_vals), max(x_vals)
                         y_min, y_max = min(y_vals), max(y_vals)
                         if x_min > x_max: x_min, x_max = x_max, x_min
@@ -483,6 +491,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             coordinator.data["maps"][target_map]["zones"][zone_type] = zone_data
             await coordinator.async_save()
         else:
+            if zone_type in ["hw_detect_zones", "hw_block_zones", "hw_stay_zones"]:
+                r_entry = coordinator.data.get("radars", {}).get(radar_name)
+                if isinstance(r_entry, dict):
+                    r_entry.pop("hw_zones_2d_backup", None)
             await coordinator.async_update_zone(radar_name, zone_type, zone_data, map_group)
             if zone_type in ["hw_detect_zones", "hw_block_zones", "hw_stay_zones"]:
                 await broadcast_hw_zones(target_radar=radar_name, allow_empty=True)
@@ -490,9 +502,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     async def handle_update_radar_layout(call: ServiceCall):
         radar_name = call.data["radar_name"]
         layout = call.data["layout"]
+        layout_3d = call.data.get("layout_3d")
         map_group = call.data.get("map_group")
         zones = call.data.get("zones")
-        await coordinator.async_update_layout(radar_name, layout, map_group, zones=zones)
+        await coordinator.async_update_layout(radar_name, layout, map_group, zones=zones, layout_3d=layout_3d)
         if "z_min" in layout and "z_max" in layout:
             try:
                 z_payload = json.dumps({"min": float(layout["z_min"]), "max": float(layout["z_max"])})
@@ -504,8 +517,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     async def handle_generate_config(call: ServiceCall):
         await processor.update(force=True)
     async def handle_update_map_config(call: ServiceCall):
+        import copy
         map_group = call.data["map_group"]
+        old_cfg = copy.deepcopy(coordinator.data.get("maps", {}).get(map_group, {}).get("config", {}))
         await coordinator.async_update_map_config(map_group, call.data)
+        new_cfg = coordinator.data.get("maps", {}).get(map_group, {}).get("config", {})
+        if sync_map_projection_transition(coordinator.data.get("radars", {}), map_group, old_cfg, new_cfg):
+            await coordinator.async_save()
         min_interval = 0.1
         if coordinator.data and "maps" in coordinator.data:
             intervals = [m.get("config", {}).get("update_interval", 0.1) for m in coordinator.data["maps"].values()]
@@ -521,6 +539,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             new_data = json.loads(json_str)
             new_data.pop("discovered_radars", None)
             new_data.pop("_force_reset_history", None)
+            import copy
+            old_maps_cfg = {
+                m_id: copy.deepcopy(m_data.get("config", {}))
+                for m_id, m_data in (coordinator.data.get("maps", {}) if coordinator.data else {}).items()
+                if isinstance(m_data, dict)
+            }
             if "maps" in new_data or "radars" in new_data:
                 _LOGGER.info("RMM: 正在恢复全量多楼层配置...")
                 if "maps" not in new_data: new_data["maps"] = {}
@@ -551,7 +575,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                             r_conf["capabilities"] = old_r["capabilities"]
                         if old_r.get("device_pin") and not r_conf.get("device_pin"):
                             r_conf["device_pin"] = old_r["device_pin"]
+                        if old_r.get("layout_3d") and not r_conf.get("layout_3d"):
+                            r_conf["layout_3d"] = copy.deepcopy(old_r["layout_3d"])
+                        if old_r.get("hw_zones_2d_backup") and not r_conf.get("hw_zones_2d_backup"):
+                            r_conf["hw_zones_2d_backup"] = copy.deepcopy(old_r["hw_zones_2d_backup"])
                 coordinator.data = new_data
+                for m_id, m_data in coordinator.data.get("maps", {}).items():
+                    if isinstance(m_data, dict):
+                        sync_map_projection_transition(
+                            coordinator.data.get("radars", {}),
+                            m_id,
+                            old_maps_cfg.get(m_id, {}),
+                            m_data.get("config", {}),
+                        )
             else:
                 _LOGGER.info(f"RMM: 检测到单楼层备份文件，正在智能合入至楼层 [{target_map}]...")
                 if "maps" not in coordinator.data: coordinator.data["maps"] = {}
@@ -835,31 +871,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                         return
                     r_conf = coordinator.data["radars"][r_name]
                     layout = r_conf.get("layout", {})
-                    current_rot = float(layout.get("rotation", 0.0))
-                    is_mirrored = bool(layout.get("mirror_x", False))
+                    map_group = r_conf.get("map_group", "default")
+                    map_config = coordinator.data.get("maps", {}).get(map_group, {}).get("config", {})
+                    map_hom = get_map_homography(map_config)
+                    is_3d_mode = map_hom["active"]
+                    _, _, current_rot, _, _, is_mirrored, _, _ = get_effective_pose(r_conf, is_3d_mode)
                     effective_delta = -delta_yaw if is_mirrored else delta_yaw
                     new_rot = round((current_rot - effective_delta) % 360.0, 1)
-                    ox = float(layout.get('origin_x', 50.0))
-                    oy = float(layout.get('origin_y', 50.0))
-                    sx = float(layout.get('scale_x', 5.0)) or 1.0
-                    sy = float(layout.get('scale_y', 5.0)) or 1.0
-                    old_base_rad = (current_rot - 90.0) * math.pi / 180.0
-                    old_y_vec_x = math.cos(old_base_rad); old_y_vec_y = math.sin(old_base_rad)
-                    old_x_vec_x = math.cos(old_base_rad + (math.pi / 2.0)); old_x_vec_y = math.sin(old_base_rad + (math.pi / 2.0))
-                    new_base_rad = (new_rot - 90.0) * math.pi / 180.0
-                    new_y_vec_x = math.cos(new_base_rad); new_y_vec_y = math.sin(new_base_rad)
-                    new_x_vec_x = math.cos(new_base_rad + (math.pi / 2.0)); new_x_vec_y = math.sin(new_base_rad + (math.pi / 2.0))
+                    import copy
+                    new_r_conf = copy.deepcopy(r_conf)
+                    if is_3d_mode:
+                        l3d = new_r_conf.get("layout_3d") if isinstance(new_r_conf.get("layout_3d"), dict) else {}
+                        l3d["rotation"] = new_rot
+                        new_r_conf["layout_3d"] = l3d
+                    else:
+                        new_r_conf.setdefault("layout", {})["rotation"] = new_rot
                     def rotate_canvas_pt(px, py):
-                        dx = px - ox
-                        dy = py - oy
-                        xm = (dx * old_x_vec_x + dy * old_x_vec_y) / sx
-                        ym = (dx * old_y_vec_x + dy * old_y_vec_y) / sy
-                        if is_mirrored:
-                            xm = -xm
-                        cur_xm = -xm if is_mirrored else xm
-                        new_px = ox + (cur_xm * sx * new_x_vec_x) + (ym * sy * new_y_vec_x)
-                        new_py = oy + (cur_xm * sx * new_x_vec_y) + (ym * sy * new_y_vec_y)
-                        return [round(new_px, 2), round(new_py, 2)]
+                        local_pt = canvas_to_radar_local(r_conf, map_config, float(px), float(py))
+                        if local_pt is None:
+                            return [round(float(px), 2), round(float(py), 2)]
+                        projected = radar_local_to_canvas(new_r_conf, map_config, local_pt[0], local_pt[1])
+                        if projected is None:
+                            return [round(float(px), 2), round(float(py), 2)]
+                        return [round(projected[0], 2), round(projected[1], 2)]
                     for z_key in ["hw_detect_zones", "hw_block_zones", "hw_stay_zones"]:
                         if z_key in r_conf and isinstance(r_conf[z_key], list):
                             for zone in r_conf[z_key]:
@@ -869,8 +903,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                                     for idx, p in enumerate(zone):
                                         if isinstance(p, (list, tuple)) and len(p) >= 2:
                                             zone[idx] = rotate_canvas_pt(p[0], p[1])
-                    layout["rotation"] = new_rot
-                    r_conf["layout"] = layout
+                    if is_3d_mode:
+                        r_conf["layout_3d"] = new_r_conf["layout_3d"]
+                    else:
+                        layout["rotation"] = new_rot
+                        r_conf["layout"] = layout
                     coordinator.data["radars"][r_name] = r_conf
                     _LOGGER.info(f"RMM: [硬件协同] 收到雷达 {r_name} 物理偏航角偏移 {delta_yaw}° (镜像={is_mirrored})，新朝向: {new_rot}°，已同步旋转硬件防区")
                     await coordinator.async_save()
@@ -897,19 +934,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             if target_key not in coordinator.data["radars"]:
                 return
             r_conf = coordinator.data["radars"][target_key]
-            layout = r_conf.get("layout", {})
-            ox = float(layout.get('origin_x', 50)); oy = float(layout.get('origin_y', 50))
-            sx = float(layout.get('scale_x', 5)); sy = float(layout.get('scale_y', 5))
-            rot = float(layout.get('rotation', 0))
-            base_rad = (rot - 90) * math.pi / 180.0
-            y_vec_x = math.cos(base_rad); y_vec_y = math.sin(base_rad)
-            x_vec_x = math.cos(base_rad + (math.pi / 2)); x_vec_y = math.sin(base_rad + (math.pi / 2))
+            map_group = r_conf.get("map_group", "default")
+            map_config = coordinator.data.get("maps", {}).get(map_group, {}).get("config", {})
             def to_canvas_pt(xm, ym):
-                if layout.get('mirror_x', False):
-                    xm = -xm
-                px = ox + (xm * sx * x_vec_x) + (ym * sy * y_vec_x)
-                py = oy + (xm * sx * x_vec_y) + (ym * sy * y_vec_y)
-                return [round(px, 2), round(py, 2)]
+                projected = radar_local_to_canvas(r_conf, map_config, xm, ym)
+                if projected is None:
+                    return [50.0, 50.0]
+                return [round(projected[0], 2), round(projected[1], 2)]
             new_detect = []
             new_block = []
             new_stay = []
@@ -1018,6 +1049,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                 {"radar": target_key, "radar_name": target_key, "success": True}
             )
             if detect_changed or block_changed or stay_changed:
+                r_conf.pop("hw_zones_2d_backup", None)
                 r_conf["hw_detect_zones"] = new_detect
                 r_conf["hw_block_zones"] = new_block
                 r_conf["hw_stay_zones"] = combined_stay
