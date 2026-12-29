@@ -20,7 +20,7 @@
 
 It is not just a floor plan card, but a **spatial perception engine**. RMM maps data from multiple scattered millimeter-wave radars in your home onto one or more floor plans, enabling whole-house human tracking, trajectory visualization, and precise coordinate-based automation.
 
-> 🚀 V1.3 Major Update! Introducing the all-new Global Physical Scale engine based on real-world physical distance calculations; Custom Radar Dimension Type Adaptation with full support for 2D, 2.5D, and 3D radars; Optimized Rendering and UI featuring a new dynamic display for target movement direction.
+> 🚀 **V1.4 Major Update!** Introducing **3D Perspective Floor Plan Calibration** (4-point floor-base calibration + live 1m verification grid) with **Lossless 2D/3D Switching**, alongside a frosted-glass panel UI with header `map_group` display, enhanced 3D fall rapid-drop protection, and offline `unavailable` safeguards.
 
 ---
 
@@ -32,7 +32,8 @@ Ditch the tedious YAML coordinate calculations! RMM provides an interactive fron
 * **Auto Discovery**: Automatically scans and easily adds supported radar devices within the local network.
 * **Multi-Map/Multi-Floor Support**: Manage multiple floors and locations easily with **`map_group`**, creating independent views for your home or office.
 * **Flexible Radar Configuration**: Drag and drop radar positions directly on the floor plan. Supports rotation, scaling, and mirroring for one-stop management.
-* **Automatic Positioning & Scaling**: With the **Freeze** function, you can visually locate a radar target relative to the floor plan to easily adjust the radar scaling—goodbye to blind guessing.
+* **Automatic Positioning & Scaling**: With the **Freeze** function, you can visually locate a radar target relative to the floor plan to easily adjust the radar scaling (in 2D mode) or align its facing direction (in 3D mode)—goodbye to blind guessing.
+* **3D Perspective Floor Plans & Lossless 2D/3D Switching**: Switch any map between classic **`2D Ortho`** and **`3D Persp`** directly in the `Set` panel. Calibrate 3D/perspective floor plans by clicking 4 wall-base corners of a real-world rectangle and entering two side lengths, with an optional **1m floor grid** overlay in edit mode to check alignment across the entire home. Both modes store radar positions separately, keeping existing 2D `ScX`/`ScY` scales, positions, and hardware zones completely intact.
 * **Mounting Styles**: Perfectly supports both **Side Mount** and **Ceiling Mount** radars.
 
 ### 2. 🌐 Multi-Radar Sensor Fusion
@@ -56,13 +57,13 @@ Supports arbitrary polygons with flexible editing, making zone management easy:
 * **Hardware-Level Zones (`Hardware Zones`)**: (Exclusive for RMM Exclusive Radars, upcoming) Draw polygons on the HA map and sync them directly to the radar's hardware for native signal filtering! This perfectly complements global zones.
 * **Automation Entities**: Each Global Detect Zone automatically generates a **Presence entity (`binary_sensor`)** and a **Count entity (`sensor`)**, letting you easily implement automations. Easily implement automations like "Person on sofa automatically turns on TV" or "Person enters bathroom area automatically adjusts lights."
 
-### 4. 📐 3D Spatial Correction
-For side-mounted radars, RMM features a built-in 3D geometric correction algorithm. It automatically converts Slant Range to Ground Distance based on installation height and target height, significantly improving positioning accuracy.
+### 4. 📐 3D Spatial Correction & Perspective Floor Calibration
+For side-mounted radars, RMM features a built-in 3D geometric correction algorithm that automatically converts Slant Range to Ground Distance based on installation height and target height. For 3D or perspective floor plan images, 4-point floor calibration maps true ground positions cleanly onto the floor plane—keeping multi-radar fusion and target placement accurate across both near and far areas without per-radar scale tuning.
 
-### 5. 🚨 3D Radar Fall Alert & Bed/Sofa False-Alarm Protection
+### 5. 🚨 3D Radar Fall Alert & False-Alarm Protection
 For 3D radars capable of height sensing (such as LD6002B, LD6004, etc.), RMM provides room-level fall protection with smart false-alarm filtering:
-* **Spatial Fall Guardian**: Continuously tracks target height above ground. When a person stays below the fall height threshold for longer than the set delay, a room-level alarm entity (`binary_sensor.rmm_<room>_fall_alert`) triggers automatically with visual shockwaves and alert banners on the map card.
-* **Bed/Sofa False-Alarm Immunity**: Smart zone exemption! When someone lies down on a bed or sofa inside a "Stationary Hold" zone, RMM recognizes it as normal resting.
+* **Spatial Fall Guardian**: Continuously tracks target height above ground and checks for a rapid downward height drop prior to low-height dwell. Genuine falls automatically trigger a room-level alarm entity (`binary_sensor.rmm_<room>_fall_alert`) with visual shockwaves and alert banners on the map card.
+* **Bed/Sofa & Slow Crouch Immunity**: Smart zone exemption and rapid-drop filtering prevent false alarms when lying down on a bed/sofa inside a "Stationary Hold" zone, sitting on a low stool, or slowly crouching.
 
 ---
 
@@ -215,20 +216,20 @@ Click `Layout` in the panel to enter radar layout mode. Targets displayed here a
 * **Radar Status & Color Indicators**:
   * 🌟 **Exclusive Radar (Online)**: Rendered in **Radiant Amber Gold** (`#FF9100`) featuring a dynamic breathing tech halo, ambient soft glow, and an automatic `⭐` star badge prefix.
   * 🔵 **Standard Radar (Online)**: Displayed in **Tech Blue** (`#03A9F4`).
-  * 🔴 **Offline Warning**: Automatically alerts in **Warning Red** (`#dc3545`) with an `(Off)` indicator when the radar entity becomes unavailable.
+  * 🔴 **Offline Warning**: Automatically alerts in **Warning Red** (`#dc3545`) with an `(Off)` indicator when the radar goes offline. While all active radars on a map are offline (or undergoing OTA updates), corresponding zone and fall entities transition to `unavailable` rather than reporting false "Clear" states.
   * ⚫ **Manual Pause**: Displayed in **Dark Gray** (`#555555`) with a `(⏸)` symbol.
   * 🟡 **Currently Selected**: Center point glows in **Bright Gold** (`#FFD700`), and FOV cone & angle pointers sync seamlessly with the radiant amber theme.
 
 * **Positioning**: Drag the radar to its actual physical location on the map. Drag the radar handle to adjust the angle. Position and rotation can be fine-tuned using the `X`/`Y`/`Rot` inputs in the panel.
 
-* **Scale Adjustment**: Stand within the radar's detection range (preferably away from the center line and try multiple positions). Use a combination of these methods to match radar targets with the floor plan:
-  
-  * 1（Recommended). Click the `Freeze` button. This locks the first target detected by the radar. Manually drag this target to your actual standing position on the floor plan, and the system will automatically calculate the scale.
+* **Scale Adjustment (2D Ortho Mode) / Auto-Scale (3D Persp Mode)**:
+  * In **2D Ortho** mode, stand within the radar's detection range (preferably away from the center line and try multiple positions). Use a combination of these methods to match radar targets with the floor plan:
+    * 1 (Recommended). Click the `Freeze` button to lock the first target detected by the radar, drag it to your standing position, and the system automatically calculates `ScX` / `ScY`.
+    * 2. Adjust `ScX` and `ScY` sliders manually.
+    * 3. Click `Ax` / `Ay` to calculate from the global map scale / aspect ratio (reference only).
+  * In **3D Persp** mode (after completing the 4-point floor calibration in `Set`), per-radar `ScX` / `ScY` sliders are no longer needed and are automatically hidden. Simply drag the radar anchor onto the **wall-floor base line (kickboard)** directly beneath the radar, then rotate the handle (or drag the `Freeze` dot) to align the facing direction. Your previous 2D radar positions and scales remain completely untouched when switching between modes.
 
 ![LAYOUT](gif/layout_freeze.gif)
-
-  * 2. Adjust `ScX` and `ScY` sliders to change the `X`/`Y` coordinate scaling.
-  * 3. Click `Ax` / `Ay` to automatically adjust based on the background image aspect ratio (reference only).
 
 * **Mounting Mode**: Check `Ceiling` at the bottom of the panel to switch between "Side Mount" and "Ceiling Mount".
 
@@ -319,10 +320,13 @@ Click `Set` in the panel for global parameters.
 
 ![SET](gif/set_panel.gif)
 
-* `Calibrate X`: Set the horizontal real-world physical distance by picking points on the floor plan.
-* `Calibrate Y`: Set the vertical real-world physical distance by picking points on the floor plan.
+* **Layout Projection Mode (`2D Ortho` | `3D Persp`)**:
+  * Losslessly switch each map between classic **2D Ortho** mode and **3D Persp** mode (for 3D/perspective floor plan images). Both modes store radar positions separately (`layout` vs `layout_3d`), so your existing 2D `ScX` / `ScY` scales and coordinates are preserved intact.
+* `Calibrate X` / `Calibrate Y` (**2D Ortho**): Set horizontal and vertical real-world physical distances by picking points on the floor plan.
+* `Calib 3D Floor (4-Pt)` (**3D Persp**): Click 4 wall-floor corners of any real-world rectangle (e.g., living room floor—avoid raised wall tops!), then enter the lengths (meters) of the highlighted Cyan Edge A and Orange Edge B. Enable **Show 1m floor grid in edit** to visually verify alignment across the whole floor plan. If not calibrated yet, the system smoothly falls back to 2D.
 
-* `Opacity`: Global panel opacity slider (adjusts transparency for Layout, Zones, and Set panels) to view the floor plan beneath.
+* **Header `RMM` & `map_group` Badge**: The top header bar shows the compact **`RMM`** label alongside the current **`map_group`** badge (auto-scrolling horizontally if the name is long) plus a quick `中 / EN` language toggle.
+* `Opacity`: Frosted-glass panel background opacity slider (adjusts translucency for Layout, Zones, and Set panels while keeping text and controls crisp) to view the floor plan beneath.
 * `Stroke`: Zone outline stroke width slider, with proportional scaling across hardware and monitor zones to maintain a balanced visual hierarchy.
 
 * `Interval`: Backend polling and calculation refresh interval (in seconds).
